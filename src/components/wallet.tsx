@@ -6,12 +6,12 @@ import { createSiweMessage } from 'viem/siwe'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { erc20Abi } from 'viem'
 import { formatUsdc, nativeToUsdcUnits } from '../shared/amounts'
-import { isArcChain } from '../shared/chains'
+import { isArcChain, spendableUsdc } from '../shared/chains'
 import { api } from '../lib/api'
 import { useApp } from '../lib/app'
 import { describeTxError } from '../lib/errors'
 import { shortAddress } from '../lib/format'
-import { LOCAL_ACCOUNTS, type AppChainId } from '../lib/wagmi'
+import { isLocalConnector, LOCAL_ACCOUNTS, type AppChainId } from '../lib/wagmi'
 import { Badge, Button, CopyButton, Modal, Notice } from './ui'
 
 export function useBalances() {
@@ -26,7 +26,8 @@ export function useBalances() {
         publicClient!.readContract({ address: deployment!.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [address!] }),
         publicClient!.getBalance({ address: address! }),
       ])
-      return { usdc, native }
+      // On Arc the ERC-20 and native balances are one USDC balance, and gas comes out of it.
+      return { usdc, native, spendable: spendableUsdc(usdc, deployment!.chainId), gasFromUsdc: isArcChain(deployment!.chainId) }
     },
   })
 }
@@ -48,7 +49,7 @@ export function ConnectDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const connect = useConnect()
   const [error, setError] = useState<string | null>(null)
   const injected = connectors.find((c) => c.type === 'injected')
-  const local = connectors.filter((c) => c.id.startsWith('local-'))
+  const local = connectors.filter(isLocalConnector)
 
   const doConnect = async (c: (typeof connectors)[number]) => {
     setError(null)

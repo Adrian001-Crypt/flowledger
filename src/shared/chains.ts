@@ -8,8 +8,16 @@ import { defineChain, type Address, type Chain } from 'viem'
  * interface (6 decimals) at ARC_USDC_ERC20. Both views share one underlying balance.
  */
 export const ARC_USDC_ERC20: Address = '0x3600000000000000000000000000000000000000'
-/** Arc mempool silently drops transactions with maxFeePerGas below 20 gwei. */
+/**
+ * Arc's minimum base fee is 20 gwei. A transaction whose maxFeePerGas is below it can stay pending
+ * indefinitely or fail, so fees are taken from the live estimate and never set below this floor.
+ */
 export const ARC_MIN_MAX_FEE_PER_GAS = 20_000_000_000n
+/**
+ * USDC (6-decimal units) kept back from "spendable" balance on Arc, where gas is paid from the same
+ * USDC balance. 0.05 USDC covers an approve + deposit pair with wide headroom at current fees.
+ */
+export const ARC_GAS_RESERVE_USDC = 50_000n
 
 const usdcNative = { name: 'USDC', symbol: 'USDC', decimals: 18 } as const
 
@@ -47,6 +55,12 @@ export const chainsById: Record<number, Chain> = {
 
 export function isArcChain(chainId: number) {
   return chainId === arcMainnet.id || chainId === arcTestnet.id
+}
+
+/** USDC that can be sent while leaving enough for gas (Arc pays gas from the same USDC balance). */
+export function spendableUsdc(balance: bigint, chainId: number): bigint {
+  if (!isArcChain(chainId)) return balance
+  return balance > ARC_GAS_RESERVE_USDC ? balance - ARC_GAS_RESERVE_USDC : 0n
 }
 
 export function explorerTxUrl(chainId: number, hash: string): string | null {

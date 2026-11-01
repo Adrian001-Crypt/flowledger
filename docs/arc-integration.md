@@ -37,13 +37,13 @@
 - Arc 的 USDC **是原生资产**，有两个接口共享**同一余额**：原生（18 位，用于 gas、`msg.value`、`eth_getBalance`）和 ERC-20（6 位，`balanceOf/transfer/approve/transferFrom`）。没有 WETH 式包装合约。
 - `balanceOf`（6 位）会截断原生余额最后 12 位；`balanceOf == 0` 不代表原生余额为 0。
 - 文档建议应用层只用 ERC-20 接口读余额和转账。**FlowLedger 合约只使用 ERC-20 接口**（`SafeERC20` + 授权），从不接收 `msg.value`；前端金额全部用 6 位整数 `bigint`。
-- **gas 也从同一笔 USDC 中扣**：用户注资时必须为 gas 预留少量 USDC。界面在 Arc 上显示该提示，并在钱包菜单同时显示 ERC-20 余额和原生余额（÷10¹²）。
+- **gas 也从同一笔 USDC 中扣**：在 Arc 两条链上，注资、分账、定时付款的可用额度 = 余额 − 0.05 USDC（`ARC_GAS_RESERVE_USDC`，`spendableUsdc()`），超过即在表单内报错；钱包菜单同时显示 ERC-20 余额和原生余额（÷10¹²）。0.05 是按当前费率留的宽松余量，不是官方数值。
 - 授权（approve）与转账走 ERC-20 接口，额度单位为 6 位。FlowLedger 每次只授权**精确金额**（已有足够额度则跳过）。
 - ERC-20 USDC 的转账会同时产生两条 Transfer 日志：USDC 合约（6 位）和系统发射器 `0xffffFFFfFFffffffffffffffFfFFFfffFFFfFFfE`（EIP-7708，18 位）。**索引器只按 USDC 合约地址过滤**，避免重复计数；原生转账（系统发射器日志）当前**未索引**（已知限制）。
 
 ## 4. 其他运行时差异（已核实，影响实现）
 
-- mempool 对 `maxFeePerGas < 20 gwei` 的交易**静默丢弃**：`src/lib/tx.ts` 在 Arc 链上强制 `maxFeePerGas ≥ 20 gwei`（低于下限时使用 40 gwei），部署命令也需 `--with-gas-price` ≥ 20 gwei。
+- 最低 base fee 为 20 gwei，`maxFeePerGas` 低于它的交易可能一直 pending 或失败（官方文档的描述，不是"静默丢弃"）。`src/lib/tx.ts` 每笔交易都调用 `estimateFeesPerGas()` 取实时费用，只在估算值不高于 20 gwei 时改用 40 gwei 下限；部署命令也需 `--with-gas-price` ≥ 20 gwei。等待回执 120 秒仍未确认时，界面显示"Not confirmed yet"并提示先在浏览器核对交易再重试，避免重复付款。
 - 确定性即时终局（1 个确认即可）：索引器对 Arc 使用 `confirmations = 0`；仍保留"游标区块哈希变化 → 从部署区块重同步"的保护。
 - 区块时间戳**非严格递增**（1 秒粒度，可能重复）：排序用区块号 + logIndex；`FlowSchedule` 的边界条件用 `>=` / `<`，文档已写明。
 - 向零地址发送原生价值会 revert；合约本身已拒绝零地址收款方。

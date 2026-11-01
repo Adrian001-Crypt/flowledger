@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AmountError, formatUsdc, nativeToUsdcUnits, parsePercentToBps, parseUsdc, previewSplit } from '../amounts'
+import { ARC_GAS_RESERVE_USDC, arcMainnet, arcTestnet, localAnvil, spendableUsdc } from '../chains'
 
 describe('parseUsdc', () => {
   it('parses to 6-decimal integer units without floats', () => {
@@ -51,5 +52,16 @@ describe('splits', () => {
   it('rejects totals other than 100% and zero shares', () => {
     expect(() => previewSplit(1000n, [5000, 4999])).toThrow(/99.99%/)
     expect(() => previewSplit(4n, [5000, 3000, 2000])).toThrow(/too small/)
+  })
+})
+
+describe('spendableUsdc', () => {
+  it('keeps a gas reserve on Arc, where gas is paid from the same USDC balance', () => {
+    expect(spendableUsdc(10_000_000n, arcMainnet.id)).toBe(10_000_000n - ARC_GAS_RESERVE_USDC)
+    expect(spendableUsdc(10_000_000n, arcTestnet.id)).toBe(10_000_000n - ARC_GAS_RESERVE_USDC)
+    expect(spendableUsdc(ARC_GAS_RESERVE_USDC - 1n, arcMainnet.id)).toBe(0n)
+  })
+  it('does not reserve anything on the local chain', () => {
+    expect(spendableUsdc(10_000_000n, localAnvil.id)).toBe(10_000_000n)
   })
 })

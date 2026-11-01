@@ -212,7 +212,7 @@ function NetworkTab() {
           <SummaryRow label="Explorer">{net.blockExplorers?.default.url}</SummaryRow>
           <SummaryRow label="Gas token">USDC (native, 18 decimals)</SummaryRow>
           <SummaryRow label="USDC ERC-20 interface"><span className="font-mono text-xs">{ARC_USDC_ERC20}</span> (6 decimals)</SummaryRow>
-          <SummaryRow label="Fee floor">maxFeePerGas ≥ 20 gwei (lower is silently dropped)</SummaryRow>
+          <SummaryRow label="Fee floor">maxFeePerGas ≥ 20 gwei (lower may stay pending or fail)</SummaryRow>
           <SummaryRow label="Finality">Deterministic, ~sub-second (1 confirmation)</SummaryRow>
         </dl>
       </Card>

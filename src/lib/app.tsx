@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useConnection, usePublicClient } from 'wagmi'
+import { useConnection, useDisconnect, usePublicClient } from 'wagmi'
 import type { Address, Chain, PublicClient } from 'viem'
 import { arcMainnet, arcTestnet, localAnvil } from '../shared/chains'
 import type { ReadyDeployment } from '../shared/deployments'
@@ -9,21 +9,10 @@ import { workspaceAddresses, type Workspace } from '../shared/workspace'
 import { api, ApiError, type Health, type IndexerStatus } from './api'
 import { loadChainDataset } from './chainData'
 import { buildDemoDataset, DEMO, demoWorkspace } from './demo'
-import { deploymentFor, LIVE_NETWORK, rawDeploymentFor, type AppMode } from './deployments'
+import { deploymentFor, LIVE_NETWORK, MODE_KEY, rawDeploymentFor, storedMode, type AppMode } from './deployments'
+import { isLocalConnector } from './wagmi'
 
-const MODE_KEY = 'flowledger.mode'
 const WS_KEY = 'flowledger.workspace'
-
-function initialMode(): AppMode {
-  try {
-    const v = localStorage.getItem(MODE_KEY)
-    if (v === 'demo' || v === 'local' || v === 'live') return v
-  } catch {
-    /* storage unavailable */
-  }
-  const env = import.meta.env.VITE_DEFAULT_MODE
-  return env === 'local' || env === 'live' ? env : 'demo'
-}
 
 interface Session {
   address: Address
@@ -62,9 +51,10 @@ interface AppState {
 const Ctx = createContext<AppState | null>(null)
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [mode, setModeState] = useState<AppMode>(initialMode)
+  const [mode, setModeState] = useState<AppMode>(storedMode)
   const qc = useQueryClient()
-  const { address } = useConnection()
+  const { address, connector } = useConnection()
+  const disconnect = useDisconnect()
   const deployment = deploymentFor(mode)
   const raw = rawDeploymentFor(mode)
   const expectedChain = mode === 'local' ? localAnvil : mode === 'live' ? (LIVE_NETWORK === 'arc-testnet' ? arcTestnet : arcMainnet) : null
@@ -76,8 +66,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch {
       /* ignore */
     }
+    // Local test signers belong to the local chain only; never carry one into Demo or Live.
+    if (m !== 'local' && isLocalConnector(connector)) disconnect.mutate({ connector })
     setModeState(m)
-  }, [])
+  }, [connector, disconnect])
 
   const healthQ = useQuery({
     queryKey: ['health'],

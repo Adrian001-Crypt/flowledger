@@ -59,3 +59,15 @@ test('mobile navigation works', async ({ page }) => {
   await page.getByRole('link', { name: 'Treasury', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Treasury')
 })
+
+test('a remembered local test signer does not reconnect outside Local mode', async ({ page }) => {
+  for (const mode of ['demo', 'live']) {
+    await page.addInitScript((m) => {
+      localStorage.setItem('flowledger.mode', m)
+      localStorage.setItem('flowledger.localSigner', 'local-0')
+    }, mode)
+    await page.goto('/dashboard')
+    await expect(page.getByRole('button', { name: mode === 'demo' ? 'Demo · no wallet' : 'Connect wallet' }).first()).toBeVisible()
+    await expect(page.getByText('0x7099', { exact: false })).toHaveCount(0)
+  }
+})

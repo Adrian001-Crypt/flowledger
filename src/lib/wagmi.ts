@@ -2,6 +2,7 @@ import { createConfig, http, type CreateConnectorFn } from 'wagmi'
 import { injected, mock } from 'wagmi/connectors'
 import type { Address } from 'viem'
 import { arcMainnet, arcTestnet, localAnvil } from '../shared/chains'
+import { storedMode } from './deployments'
 
 /**
  * Anvil's well-known unlocked dev accounts (public test mnemonic). Used ONLY in Local mode so the
@@ -18,6 +19,10 @@ export const LOCAL_ACCOUNTS: { role: string; address: Address }[] = [
 
 const LOCAL_SIGNER_KEY = 'flowledger.localSigner'
 
+export function isLocalConnector(c: { id: string } | undefined | null): boolean {
+  return !!c && c.id.startsWith('local-')
+}
+
 function localSigner(index: number): CreateConnectorFn {
   const acct = LOCAL_ACCOUNTS[index]
   const id = `local-${index}`
@@ -31,6 +36,7 @@ function localSigner(index: number): CreateConnectorFn {
       name: `Local · ${acct.role}`,
       async connect(params) {
         // Local test accounts only exist on anvil; never let a reconnect default them to another chain.
+        if (storedMode() !== 'local') throw new Error('Local test accounts are only available in Local mode.')
         const r = await c.connect({ ...params, chainId: localAnvil.id })
         try {
           localStorage.setItem(LOCAL_SIGNER_KEY, id)
@@ -47,9 +53,14 @@ function localSigner(index: number): CreateConnectorFn {
         }
         return c.disconnect()
       },
+      async switchChain(params) {
+        if (params.chainId !== localAnvil.id) throw new Error('Local test accounts can only be used on the local chain.')
+        return c.switchChain!(params)
+      },
       async isAuthorized() {
         try {
-          return localStorage.getItem(LOCAL_SIGNER_KEY) === id
+          // Reconnect on reload only while the app is in Local mode.
+          return storedMode() === 'local' && localStorage.getItem(LOCAL_SIGNER_KEY) === id
         } catch {
           return false
         }

@@ -1,4 +1,4 @@
-import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError } from 'viem'
+import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError, WaitForTransactionReceiptTimeoutError } from 'viem'
 
 /** Human messages for contract custom errors (names match the Solidity sources). */
 const CONTRACT_ERRORS: Record<string, string> = {
@@ -25,7 +25,7 @@ const CONTRACT_ERRORS: Record<string, string> = {
   ERC20InsufficientAllowance: 'USDC allowance is too low. Approve first.',
 }
 
-export type TxErrorKind = 'rejected' | 'revert' | 'network' | 'unknown'
+export type TxErrorKind = 'rejected' | 'revert' | 'network' | 'timeout' | 'unknown'
 
 export function describeTxError(err: unknown): { kind: TxErrorKind; message: string } {
   if (err instanceof BaseError) {
@@ -37,6 +37,13 @@ export function describeTxError(err: unknown): { kind: TxErrorKind; message: str
       const name = revert.data?.errorName
       if (name && CONTRACT_ERRORS[name]) return { kind: 'revert', message: CONTRACT_ERRORS[name] }
       return { kind: 'revert', message: revert.reason ?? revert.shortMessage }
+    }
+    if (err.walk((e) => e instanceof WaitForTransactionReceiptTimeoutError)) {
+      return {
+        kind: 'timeout',
+        message:
+          'The transaction was sent but has not confirmed yet. It may still confirm, or it may have been dropped (for example a fee below the network minimum). Check the transaction link in the explorer before retrying, so you do not pay twice.',
+      }
     }
     if (/fetch|network|timeout|HTTP request failed/i.test(err.message)) {
       return { kind: 'network', message: 'Could not reach the RPC endpoint. Check your connection and try again.' }

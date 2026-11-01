@@ -230,6 +230,44 @@ contract FlowEscrowTest is BaseTest {
         escrow.rejectDelivery(id, 0, 0);
     }
 
+    /// A low-effort delivery cannot be pushed through by waiting: a rejection inside the window blocks
+    /// the timeout release, a resubmission restarts the full window, and a mutual settlement is the exit.
+    function test_DisputeBlocksTimeoutAndSettlementExits() public {
+        uint256 id = _createFunded();
+        _submit(id, 0);
+        vm.warp(block.timestamp + REVIEW - 1);
+        vm.prank(client);
+        escrow.rejectDelivery(id, 0, keccak256("placeholder link"));
+
+        vm.warp(block.timestamp + REVIEW);
+        vm.prank(studio);
+        vm.expectRevert(FlowEscrow.BadMilestoneStatus.selector);
+        escrow.releaseAfterReview(id, 0);
+
+        _submit(id, 0);
+        vm.warp(block.timestamp + REVIEW - 1);
+        vm.prank(studio);
+        vm.expectRevert(FlowEscrow.TooEarly.selector);
+        escrow.releaseAfterReview(id, 0);
+        vm.prank(client);
+        escrow.rejectDelivery(id, 0, keccak256("still incomplete"));
+
+        // Delivered at least once, so the payer cannot reclaim alone even after the due date.
+        vm.warp(block.timestamp + 365 days);
+        vm.prank(client);
+        vm.expectRevert(FlowEscrow.AlreadyDelivered.selector);
+        escrow.reclaimOverdue(id, 0);
+
+        uint256 held = escrow.available(id);
+        uint256 deadline = block.timestamp + 1 days;
+        bytes memory sig = _sign(clientPk, id, 300e6, held - 300e6, 0, deadline);
+        uint256 cBefore = usdc.balanceOf(client);
+        vm.prank(studio);
+        escrow.settle(id, 300e6, held - 300e6, deadline, sig);
+        assertEq(usdc.balanceOf(client) - cBefore, held - 300e6);
+        assertEq(usdc.balanceOf(address(escrow)), 0);
+    }
+
     // ------------------------------------------------------------ reclaim (non-delivery)
 
     function test_ReclaimOverdueNonDelivery() public {

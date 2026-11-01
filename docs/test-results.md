@@ -4,13 +4,13 @@
 
 | 命令 | 结果 |
 |---|---|
-| `cd contracts && forge test` | ✅ 4 个套件，**51 passed / 0 failed**（含 fuzz 512 runs、invariant 128 runs × depth 64） |
+| `cd contracts && forge test` | ✅ 4 个套件，**52 passed / 0 failed**（含 fuzz 512 runs、invariant 128 runs × depth 64） |
 | `npx eslint .` | ✅ 0 问题 |
 | `npx tsc -b` | ✅ 通过（web + server + scripts） |
-| `npx vitest run` | ✅ 4 个文件，**29 passed** |
+| `npx vitest run` | ✅ 4 个文件，**31 passed** |
 | `npm run build` | ✅ 通过（主包约 1.3 MB / gzip 390 KB，未做代码分割） |
 | `REQUIRE_INDEXER=1 npm run local:flow` | ✅ 端到端资金流程通过，索引器校验通过（无重复事件） |
-| `npx playwright test` | ✅ **16 passed**（15 个 Demo 页面/交互/移动端 + 1 个 Local 多账户 UI 全流程） |
+| `npx playwright test` | ✅ **17 passed**（16 个 Demo 页面/交互/移动端/本地账户隔离 + 1 个 Local 多账户 UI 全流程） |
 
 ## 覆盖内容
 
@@ -20,6 +20,7 @@
 - 重复释放失败（批准后再批准、再超时释放）；未提交不能批准；越界索引。
 - 超额注资失败；**收回后再注资不得超过剩余需求**（由 invariant 测试发现并修复的真实缺陷）。
 - 审核超时释放（边界 = 恰好 reviewPeriod）；审核期后不能拒绝；拒绝后重新提交。
+- 纠纷：审核期内拒绝阻止超时释放；重新提交重置审核计时；交付过的里程碑一年后仍不能单方收回；纠纷后协商结算清空托管（`test_DisputeBlocksTimeoutAndSettlementExits`）。
 - 收回：未到 `due+7d` 失败、到点成功；交付过的不能收回；已提交不能收回；欠额注资时只退多余部分；混合释放/收回后状态正确且合约余额为 0。
 - 取消：仅 Draft 可取消；取消后不能注资。
 - 结算：对方签名成功；重放失败；过期失败；金额与签名不符失败；金额 ≠ 托管额失败；自签失败；陌生人失败；nonce 撤销和释放后旧签名失效；签名绑定合约地址（跨合约失败）。

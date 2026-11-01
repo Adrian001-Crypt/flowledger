@@ -173,7 +173,7 @@ function ProjectView({ d, p }: { d: Dataset; p: Project }) {
 
       <DeliveryForm m={deliverFor} p={p} onClose={() => setDeliverFor(null)} onReady={(m, hash, meta) => { setDeliverFor(null); setAction({ kind: 'submit', m, hash, meta }) }} />
       <RejectForm m={rejectFor} onClose={() => setRejectFor(null)} onReady={(m, reasonHash, reason) => { setRejectFor(null); setAction({ kind: 'reject', m, reasonHash, reason }) }} />
-      {action && deployment && publicClient && <ProjectActionDialog action={action} p={p} d={d} onClose={() => setAction(null)} fundable={fundable} />}
+      {action && deployment && publicClient && <ProjectActionDialog action={action} p={p} onClose={() => setAction(null)} fundable={fundable} />}
     </>
   )
 }
@@ -398,7 +398,7 @@ function SettlementPanel({ d, p, isPayer, onExecute, onBump }: { d: Dataset; p: 
   )
 }
 
-function ProjectActionDialog({ action, p, d, onClose, fundable }: { action: Action; p: Project; d: Dataset; onClose: () => void; fundable: bigint }) {
+function ProjectActionDialog({ action, p, onClose, fundable }: { action: Action; p: Project; onClose: () => void; fundable: bigint }) {
   const { deployment, publicClient } = useApp()
   const { address } = useConnection()
   const balances = useBalances()
@@ -415,7 +415,7 @@ function ProjectActionDialog({ action, p, d, onClose, fundable }: { action: Acti
     try {
       amount = parseUsdc(amountStr)
       if (amount > snap.fundable) amountErr = `At most ${formatUsdc(snap.fundable)} can be deposited (unpaid milestones minus escrow held)`
-      else if (balances.data && amount > balances.data.usdc) amountErr = `Insufficient USDC balance (${formatUsdc(balances.data.usdc)})`
+      else if (balances.data && amount > balances.data.spendable) amountErr = `Insufficient USDC: at most ${formatUsdc(balances.data.spendable)} can be deposited${balances.data.gasFromUsdc ? ' (a little USDC is kept back for gas)' : ''}`
     } catch (e) {
       amountErr = e instanceof AmountError ? e.message : 'Invalid amount'
     }
@@ -436,9 +436,11 @@ function ProjectActionDialog({ action, p, d, onClose, fundable }: { action: Acti
               <SummaryRow label="To contract"><AddressChip address={escrow} /></SummaryRow>
               <SummaryRow label="Escrow after deposit">{amount !== null && !amountErr ? <Amount value={held + amount} /> : '—'}</SummaryRow>
               <SummaryRow label="Your USDC balance">{balances.data ? <Amount value={balances.data.usdc} /> : '…'}</SummaryRow>
+              <SummaryRow label="Review period">{fmtDuration(p.reviewPeriod)} per delivery, fixed at creation</SummaryRow>
+              <SummaryRow label="If you don’t respond">The payee may release a delivered milestone once its review period ends. Request changes within the period to stop that.</SummaryRow>
             </>
           }
-          warning={d.chainId === 5042 ? <Notice tone="info">On Arc, gas is also paid from your USDC. Keep a small amount beyond the deposit for fees.</Notice> : undefined}
+          warning={balances.data?.gasFromUsdc ? <Notice tone="info">On Arc, gas is paid from the same USDC balance, so {formatUsdc(balances.data.usdc - balances.data.spendable)} is kept back for fees.</Notice> : undefined}
           steps={() => amount === null || amountErr ? null : [
             { label: `Approve ${formatUsdc(amount)} for FlowEscrow`, needed: async () => (await publicClient!.readContract({ address: deployment!.usdc, abi: erc20Abi, functionName: 'allowance', args: [address!, escrow] })) < amount!, call: { address: deployment!.usdc, abi: erc20Abi, functionName: 'approve', args: [escrow, amount] } },
             { label: `Deposit ${formatUsdc(amount)}`, call: call('fund', [p.id, amount]) },

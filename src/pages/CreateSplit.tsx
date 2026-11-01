@@ -67,7 +67,7 @@ export function CreateSplit() {
     let amountErr: string | null = null
     try {
       amount = parseUsdc(amountStr)
-      if (balances.data && amount > balances.data.usdc) amountErr = `Insufficient balance: you have ${formatUsdc(balances.data.usdc)}`
+      if (balances.data && amount > balances.data.spendable) amountErr = `Insufficient balance: at most ${formatUsdc(balances.data.spendable)} can be sent${balances.data.gasFromUsdc ? ' (a little USDC is kept back for gas)' : ''}`
     } catch (e) {
       amountErr = e instanceof AmountError ? e.message : 'Invalid amount'
     }

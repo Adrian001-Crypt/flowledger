@@ -38,7 +38,7 @@ export function CreateSchedule() {
     let amount: bigint | null = null
     try {
       amount = parseUsdc(amountStr)
-      e.amount = balances.data && amount > balances.data.usdc ? `Insufficient balance (${formatUsdc(balances.data.usdc)})` : null
+      e.amount = balances.data && amount > balances.data.spendable ? `Insufficient balance: at most ${formatUsdc(balances.data.spendable)}${balances.data.gasFromUsdc ? ' (a little USDC is kept back for gas)' : ''}` : null
     } catch (err) {
       e.amount = err instanceof AmountError ? err.message : 'Invalid'
     }

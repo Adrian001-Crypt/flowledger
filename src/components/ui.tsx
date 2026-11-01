@@ -375,7 +375,7 @@ export function TxProgress({ state, chainId }: { state: TxFlowState; chainId: nu
         ))}
       </ol>
       {state.phase === 'error' && state.error && (
-        <Notice tone={state.error.kind === 'rejected' ? 'warn' : 'error'} title={state.error.kind === 'rejected' ? 'Request rejected' : 'Transaction failed'}>
+        <Notice tone={state.error.kind === 'rejected' ? 'warn' : 'error'} title={state.error.kind === 'rejected' ? 'Request rejected' : state.error.kind === 'timeout' ? 'Not confirmed yet' : 'Transaction failed'}>
           {state.error.message}
         </Notice>
       )}
