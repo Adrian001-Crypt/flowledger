@@ -1,0 +1,15 @@
+{
+  "network": "arc-mainnet",
+  "status": "pending",
+  "chainId": 5042,
+  "rpcUrl": "https://rpc.mainnet.arc.io",
+  "usdc": "0x3600000000000000000000000000000000000000",
+  "contracts": { "FlowEscrow": null, "FlowSplitter": null, "FlowSchedule": null },
+  "deployBlock": null,
+  "deployTxs": {},
+  "deployedAt": null,
+  "deployer": null,
+  "gitCommit": null,
+  "contractVersion": "0.1.0",
+  "notes": "Pending (待完成): no Arc mainnet deployment has been made. Fill addresses, deploy block and tx hashes from the real deployment output only."
+}

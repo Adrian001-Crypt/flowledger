@@ -1,0 +1,15 @@
+{
+  "network": "arc-testnet",
+  "status": "pending",
+  "chainId": 5042002,
+  "rpcUrl": "https://rpc.testnet.arc.io",
+  "usdc": "0x3600000000000000000000000000000000000000",
+  "contracts": { "FlowEscrow": null, "FlowSplitter": null, "FlowSchedule": null },
+  "deployBlock": null,
+  "deployTxs": {},
+  "deployedAt": null,
+  "deployer": null,
+  "gitCommit": null,
+  "contractVersion": "0.1.0",
+  "notes": "Pending (待完成): Arc Studio deploys to Arc testnet; record the addresses it reports here."
+}

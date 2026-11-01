@@ -1,0 +1,64 @@
+# 安全说明（未审计草稿）
+
+> FlowLedger 未经审计。使用了 OpenZeppelin 并不代表安全。主网只用小额。
+
+## 1. 合约权限矩阵
+| 合约 | 函数 | 调用者 | 资金去向 |
+|---|---|---|---|
+| FlowEscrow | createProject | 任何人（成为 payer） | — |
+| | fund | 该项目 payer | payer → 合约 |
+| | cancelUnfunded | payer（Draft） | — |
+| | submitDelivery | payee | — |
+| | approveMilestone | payer | 合约 → payee |
+| | rejectDelivery | payer（审核期内） | — |
+| | releaseAfterReview | payee（审核期满） | 合约 → payee |
+| | reclaimOverdue | payer（从未交付且逾期 7 天） | 合约 → payer（仅多余部分） |
+| | settle | payer 或 payee + 对方签名 | 合约 → payee / payer |
+| | bumpSettlementNonce | payer 或 payee | — |
+| FlowSplitter | split | 任何人（花自己的钱） | 调用者 → 各收款人 |
+| FlowSchedule | schedule | 任何人（成为 payer） | payer → 合约 |
+| | release | 任何人（到期后） | 合约 → payee |
+| | cancel | payer（到期前） | 合约 → payer |
+
+**没有 owner、管理员、暂停、升级代理或救援函数。** 没有任何账户可以提取别人的托管本金。
+
+## 2. 资金归属与锁定
+- 托管资金属于"项目"，只能按上表流向 payer 或 payee。
+- **可能锁定的情况**：交付后双方分歧且不签署结算；payee 丢失私钥（已交付的里程碑 payer 也无法收回）；USDC 黑名单导致转账 revert（Arc 运行时强制黑名单）。
+- 定时付款：到期后只能付给 payee；若 payee 地址被拉黑，资金无法转出（无救援，已知风险）。
+
+## 3. 威胁与对策
+| 威胁 | 对策 |
+|---|---|
+| 重入 | `nonReentrant` + Checks-Effects-Interactions（状态先改、事件、最后转账） |
+| 非标准 ERC-20 | `SafeERC20`；注资/定时付款校验余额差值 = 金额（拒绝手续费代币） |
+| 错误代币 | 构造函数固定代币地址，不可更改 |
+| 重复释放/领取 | 状态机终态检查 |
+| 超额注资/退款 | 托管上限 = 未支付总额；退款只退多余部分；invariant 测试覆盖 |
+| 非法状态转换 | 每个函数检查项目与里程碑状态 |
+| 到期边界 | `>=`/`<` 明确且有测试；Arc 时间戳非严格递增已说明 |
+| 取消与领取竞争 | 互斥条件 `now < releaseAt` vs `now ≥ releaseAt` |
+| 签名重放 | EIP-712 域（名称、版本、chainId、合约地址）+ 每项目 nonce + deadline；执行即递增 nonce |
+| 签名与执行金额不一致 | 签名覆盖 payeeAmount、payerAmount；金额之和必须等于实时托管额 |
+| 自签 | 只接受**对方**签名；调用者身份由 msg.sender 保证 |
+| 智能合约钱包 | `SignatureChecker` 支持 ERC-1271（未在 Arc 实测） |
+| 循环 gas | 里程碑 ≤ 20、收款人 ≤ 25 |
+| 零地址/无效金额 | 全部拒绝 |
+| 舍入 | 分账余数确定性地给第一位收款人；守恒有 fuzz 测试 |
+
+## 4. 应用层
+- SIWE：服务端 nonce 一次性（验证前先作废，防竞态）、10 分钟过期、必须带 expirationTime、域名白名单 + Host 匹配、支持的链才能验证；会话 token 仅存 sha256，httpOnly + SameSite=Lax cookie，24 小时。
+- CSRF：所有变更接口要求 `application/json`（未开启 CORS）。
+- 角色仅控制元数据；前端始终提示"角色不控制资金"。
+- 元数据内容寻址并在客户端校验哈希；交付内容不上链，敏感文件请用自带权限的链接。
+- CSV 导出防公式注入。
+- 服务端密钥只在服务端环境变量；`VITE_*` 只放公开信息；不处理私钥。
+- 速率限制为简单内存实现（单实例）。
+
+## 5. 已知限制
+- 未审计；无形式化验证。
+- 无仲裁、无多签金库、预算不受合约约束。
+- 已交付后的纠纷可导致资金锁定。
+- blob 存储任何人可写（内容寻址，不能篡改已有内容），任何持有哈希的人可读；未做私有化。
+- 索引器单实例、SQLite；未索引 Arc 原生 USDC（系统发射器）转账。
+- Local 模式使用标准 anvil，未模拟 Arc 特性（Arc Foundry 在本机因缺 libusb 无法运行）。

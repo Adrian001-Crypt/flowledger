@@ -1,0 +1,15 @@
+# Arc Studio prompts（复制到 Arc Studio 使用）
+
+## 1. Contracts
+
+Build three Solidity contracts on Arc that use only the USDC ERC-20 interface at 0x3600000000000000000000000000000000000000 (6 decimals; never msg.value). No owner, no pause, no proxy, no rescue function. Use OpenZeppelin SafeERC20, ReentrancyGuard, EIP712 and SignatureChecker.
+
+1. FlowEscrow — milestone escrow between a payer (creator) and a payee. createProject(payee, metadataHash, uint128[] amounts, uint64[] dueDates, uint64 reviewPeriod) with 1–20 milestones, review period 1–30 days, payee and amounts immutable. fund(projectId, amount): payer only, partial allowed, escrow may never exceed the sum of unpaid milestones, verify the received balance delta. cancelUnfunded (Draft only). submitDelivery(projectId, index, deliveryHash): payee only, requires escrow to cover this milestone and all earlier unpaid ones. approveMilestone (payer) releases. rejectDelivery(reasonHash) within the review period returns it to Pending. releaseAfterReview: payee may release if the payer did nothing during the review period. reclaimOverdue: payer may cancel a milestone that was NEVER submitted after dueDate + 7 days, refunding only escrow not needed by remaining milestones. settle(projectId, payeeAmount, payerAmount, deadline, signature): caller is one party, signature is the counterparty's EIP-712 Settlement(projectId,payeeAmount,payerAmount,nonce,deadline); amounts must equal escrow held; nonce per project; bumpSettlementNonce revokes offers. Auto-complete when no unpaid milestones remain.
+2. FlowSplitter — split(address[] recipients, uint16[] bps, amount, refHash): pulls from caller straight to recipients, bps must total 10000, no duplicates/zero address, max 25, each share > 0, rounding remainder to the first recipient. Non-custodial.
+3. FlowSchedule — schedule(payee, amount, releaseAt, memoHash) escrows now; release(id) callable by anyone at/after releaseAt, always pays payee; cancel(id) by payer strictly before releaseAt.
+
+Write Foundry tests for: happy path, unauthorized calls, double/over release, reclaim rules, settlement replay/expiry/amount mismatch/wrong signer/cross-contract, split rounding and conservation, schedule early-claim, exact-time boundary, cancel/claim race, fee-on-transfer rejection, and an invariant that the token balance equals the sum of per-project escrow. Run the tests, then deploy all three to Arc testnet.
+
+## 2. App
+
+Build a Vite + React app "FlowLedger" that calls these deployed contracts: wallet connect with Arc network check, Dashboard (escrow held, awaiting review, claimable, paid/received with clear definitions), Projects list/detail/create with milestone actions and mutual settlement, Split payments with exact preview, Scheduled payments with execute/cancel and "not automatic" notice, Treasury with monthly cash flow and CSV export, Activity, Settings. Use bigint 6-decimal amounts everywhere, enforce maxFeePerGas ≥ 20 gwei on Arc, show unambiguous local time + timezone on confirmations. (Reference implementation: the FlowLedger GitHub repository.)

@@ -1,0 +1,14 @@
+node_modules
+dist
+.env
+.env.local
+*.local
+contracts/out
+contracts/cache
+contracts/broadcast/*/31337
+contracts/lib
+data/*.sqlite*
+playwright-report
+test-results
+.DS_Store
+.claude/
