@@ -69,7 +69,7 @@ Live mode reads `deployments/arc-mainnet.json` (or `arc-testnet.json` with `VITE
 ## Tests
 
 ```bash
-npm run contracts:test               # Foundry: 51 tests incl. fuzz + invariants
+npm run contracts:test               # Foundry: 52 tests incl. fuzz + invariants
 npm test                             # Vitest: amounts, metrics, errors/CSV, SIWE/roles API
 npm run local:flow                   # scripted E2E against the local chain (+ indexer check)
 npm run e2e                          # Playwright (uses installed Chrome; local test needs chain+service)
