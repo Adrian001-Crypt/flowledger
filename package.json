@@ -24,7 +24,8 @@
     "local:flow": "tsx scripts/e2e-flow.ts",
     "e2e": "playwright test",
     "local:up": "npm run contracts:build && npm run abis && npm run local:deploy && npm run local:seed",
-    "test:all": "npm run contracts:test && npm test && npm run local:flow"
+    "test:all": "npm run contracts:test && npm test && npm run local:flow",
+    "deploy:verify": "tsx scripts/verify-deployment.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.5",

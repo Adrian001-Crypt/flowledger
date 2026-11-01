@@ -12,7 +12,8 @@ import {
   type ScheduledPayment,
 } from '../shared/domain'
 import { decodeChainEvent, erc20TransferAbi, sortEvents, splitsFromEvents, transfersFromEvents } from '../shared/events'
-import { hashJson, type MemoMetadata, type ProjectMetadata } from '../shared/hash'
+import { hashJson } from '../shared/hash'
+import { parseMemoMetadata, parseProjectMetadata } from '../shared/metadata'
 import { api, type IndexerStatus } from './api'
 
 const ZERO32 = `0x${'0'.repeat(64)}`
@@ -23,7 +24,7 @@ async function loadBlobs(hashes: string[]): Promise<Map<string, unknown>> {
   const out = new Map<string, unknown>()
   if (!unique.length) return out
   try {
-    const { blobs } = await api.getBlobs(unique)
+    const blobs = await api.getBlobsAll(unique)
     for (const [h, content] of Object.entries(blobs)) {
       if (hashJson(content).toLowerCase() === h.toLowerCase()) out.set(h.toLowerCase(), content)
     }
@@ -113,12 +114,13 @@ export async function loadChainDataset(
   let events: ChainEvent[]
   let indexer: IndexerStatus | null = null
   let historySource: ChainLoadResult['historySource'] = 'direct-rpc'
-  if (opts.useIndexer) {
-    const r = await api.events(dep.chainId)
+  const r = opts.useIndexer ? await api.events(dep.chainId).catch(() => null) : null
+  if (r) {
     events = r.events
     indexer = r.status
     historySource = 'indexer'
   } else {
+    // No indexer, or it failed just now: read the full history from RPC instead.
     events = await readEventsDirect(client, dep, opts.tracked, head.number)
   }
 
@@ -131,7 +133,8 @@ export async function loadChainDataset(
   const metadataOnline = blobs.size > 0 || (rawProjects.length === 0 && rawPayments.length === 0)
 
   const projects: Project[] = rawProjects.map(({ id, p, ms }) => {
-    const meta = blobs.get(p.metadataHash.toLowerCase()) as ProjectMetadata | undefined
+    // Structure is validated per item: one malformed blob degrades to on-chain data for that project only.
+    const meta = parseProjectMetadata(blobs.get(p.metadataHash.toLowerCase()))
     return {
       id,
       origin: 'chain',
@@ -151,7 +154,7 @@ export async function loadChainDataset(
       metadataVerified: !!meta,
       milestones: ms.map((m, i) => ({
         index: i,
-        title: meta?.milestones[i]?.title ?? `Milestone ${i + 1}`,
+        title: meta?.milestones[i]?.title || `Milestone ${i + 1}`,
         amount: m.amount,
         dueDate: Number(m.dueDate),
         submittedAt: Number(m.submittedAt),
@@ -164,7 +167,7 @@ export async function loadChainDataset(
   })
 
   const payments: ScheduledPayment[] = rawPayments.map(({ id, p }) => {
-    const memo = blobs.get(p.memoHash.toLowerCase()) as MemoMetadata | undefined
+    const memo = parseMemoMetadata(blobs.get(p.memoHash.toLowerCase()))
     return {
       id,
       origin: 'chain',
@@ -182,7 +185,7 @@ export async function loadChainDataset(
 
   const titles = new Map<string, { title: string | null; projectId: bigint | null }>()
   for (const ref of splitRefs) {
-    const memo = blobs.get(ref.toLowerCase()) as MemoMetadata | undefined
+    const memo = parseMemoMetadata(blobs.get(ref.toLowerCase()))
     titles.set(ref.toLowerCase(), { title: memo?.title ?? null, projectId: memo?.projectId ? BigInt(memo.projectId) : null })
   }
 

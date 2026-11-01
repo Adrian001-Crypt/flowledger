@@ -1,15 +1,15 @@
 # 交接文档
 
-更新：2026-11-01 凌晨（本地）。**活动截止 2026-11-01 22:59 UTC-5。**
+更新：2026-11-01 下午（本地）。**截止时间按更早的 2026-11-02 03:59 UTC（芝加哥 11-01 21:59 CST）准备**，原因见 `submission-checklist.md`。
 
 ## 当前状态
-- ✅ 合约：FlowEscrow / FlowSplitter / FlowSchedule + Deploy 脚本；52 个 Foundry 测试通过。
+- ✅ 合约：FlowEscrow / FlowSplitter / FlowSchedule + Deploy 脚本；54 个 Foundry 测试通过。
 - ✅ Web：12 个页面（入口、Dashboard、Projects、Project Detail、Create Project、Splits、Create Split、Scheduled、Create Schedule、Treasury、Activity、Settings/Help）+ NotFound；Demo / Local / Live 三模式。
 - ✅ 服务：SIWE、工作空间/角色/地址簿/预算/模板/活动、内容寻址元数据、事件索引器。
 - ✅ 本地闭环：脚本 E2E 与 Playwright UI E2E 均通过。
 - ❌ Arc Studio：未登录、未使用（需要你的账户）。
 - ❌ Arc 测试网/主网部署与真实交易：未发生。`deployments/arc-*.json` 为 pending。
-- 🟡 Git：已提交到本地 `main`，**未推送**（无 remote）。`.github/workflows/ci.yml` 在推送后运行合约测试、lint、类型检查、单元测试和构建。
+- 🟡 Git：已提交到本地 `main`，**未推送**（无 remote）。`.github/workflows/ci.yml` 在推送后运行合约测试与 ABI 一致性检查、lint、类型检查、单元测试、构建，以及 anvil + 服务 + 资金 E2E + Playwright 的集成任务（**CI 尚未在 GitHub 上实际跑过**）。
 
 ## 本机环境注意
 - Node 与 Foundry 安装在 `~/.local/toolchains/`（无 Homebrew）。使用前：
@@ -20,7 +20,7 @@
 ## 已知问题 / 限制
 - 主包 1.3 MB 未做代码分割。
 - Settings 中的模板/成员编辑需要 SIWE；Local 模式需在 Settings 中点击"Sign in to workspace"。
-- 服务端重新读取部署记录需重启。
+- 服务端重新读取部署记录需重启；前端需重新构建（记录在构建时打包）。
 - 协商结算 offer 通过复制/粘贴 JSON 传递（未做服务端收件箱）。
 - 交付内容 blob 对知道哈希的人可读。
 - 未索引 Arc 原生 USDC 转账；Treasury 已标注。
@@ -32,10 +32,26 @@
 - 本地测试账户：已限制为 Local 模式 + 31337 链。
 - 仍未验证：真实浏览器钱包（MetaMask/Rabby）连接、刷新重连与切换账户；Arc 测试网上的授权/注资/释放/领取；公网部署。
 
+## 第二轮外部评审（GPT 网页版 + Astra，针对 5f25153）的处理
+| 问题 | 处理 | 回归测试 |
+|---|---|---|
+| P1 超时后 Retry 会重发、刷新丢失待确认交易 | 广播后立即持久化哈希；未确认 ≠ 失败，只能按原哈希再次查询；有未确认交易时阻止该钱包的新交易（跨对话框/刷新/标签页）；全局横幅可查询或在核对后忽略 | `src/lib/tx.test.ts`（6 项）、`e2e/local.spec.ts` 阻断用例 |
+| P1 旧结算签名在余额恢复后复活 | 合约：注资、交付、请求修改、释放、收回都递增 nonce，offer 只对签名时的状态有效 | `test_OldOfferDoesNotReviveWhenEscrowReturnsToSameAmount`、`test_EveryStateChangeInvalidatesOffers` |
+| P1 坏元数据拖垮全量加载 | 共享运行时 schema：服务端写入校验 + 读取端逐条校验与降级；交付内容须属于该里程碑与 payee | `src/shared/__tests__/metadata.test.ts`、`src/lib/chainData.test.ts`、服务端用例 |
+| P1（Astra）工作空间 owner 可重置全局索引器 | 线上重置仅限 `FLOWLEDGER_ADMIN_ADDRESSES`，10 分钟冷却 | `server/app.test.ts` |
+| P1（Astra）重置与同步竞态导致漏历史 | generation 校验，旧任务丢弃 | `server/indexer.test.ts`（去掉修复会失败） |
+| P1 静态前端跑不通交付 | 保持阻止（链上哈希必须指向可取回的内容）；改正文档，服务可同域托管前端 | 本机冒烟验证 |
+| P2 gas 固定缓冲 | 预留随当前费用变化；余额未知时不接受金额；每步签名前复核 gas + 转出额 | `amounts.test.ts` |
+| P2 ERC-1271 被前端挡住 | 改用链上 `publicClient.verifyTypedData` | 无（未在真实合约钱包上测） |
+| P2 blob 截断、索引器健康、部署配置、CI | 分批读取 + `truncated`；不健康时改用 RPC；`.env` 自动加载、可配置监听地址、受信代理、Secure Cookie、`deploy:verify`；CI 加集成任务 | 服务端用例、本机运行 |
+
+仍未做：合约层操作 ID 去重、跨设备交易恢复、全量读取的分页/增量缓存与负载测试、ERC-1271 自动化测试、真实钱包与 Arc 测试网验证、公网部署。
+
 ## 下一步（按优先级）
 0. **你**：向主办方确认已有代码在 Studio 内继续开发是否合格（见 `submission-checklist.md` 合规风险）。
 1. **你**：推送公开 GitHub → 登录 Arc Studio → 按 `arc-studio-workflow.md` 在 Studio 中生成/测试合约、部署测试网、构建应用（保留截图与项目 URL）。
-2. **你**：用 Arc Foundry/Foundry 部署主网（`arc-integration.md §6`），填 `deployments/arc-mainnet.json`，用小额 USDC 跑一笔真实流程，记录交易哈希。
-3. 部署公开链接（静态前端可直接读链；工作空间功能需部署 server）。
+2. **你**：用 Arc Foundry/Foundry 部署主网（`arc-integration.md §6`），填 `deployments/arc-mainnet.json`，运行 `npm run deploy:verify -- arc-mainnet`，再用小额 USDC 跑一笔真实流程，记录交易哈希。
+   注意：合约在 5f25153 之后改过（结算 nonce），之前任何地方部署的旧版本都没有这个修复。
+3. 部署公开链接：用一个 Node 进程同时提供前端和 /api（`submission-checklist.md` 公开部署一节）；纯静态前端无法提交交付。
 4. 录视频、填写 `submission-checklist.md` 中所有"待完成"，提交 DoraHacks。
 5. 之后：代码分割、结算 offer 收件箱、原生 USDC 索引、黑名单错误提示、第三方审计。

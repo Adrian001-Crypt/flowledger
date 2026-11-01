@@ -4,7 +4,7 @@
 
 ## 关键规则（原文要点）
 
-- **截止：2026/11/01 22:59（UTC-5）** = 2026-11-02 03:59 UTC。随到随审，早交早出结果。
+- **截止时间有出入，请按更早的那个准备**：2026-10-31 读取页面时显示 `2026/11/01 22:59 (UTC-5)`（= 11-02 03:59 UTC）；外部评审 11-01 读取时显示 `EVENT TIMELINE (UTC-6)`、`Deadline 2026/11/01 22:59`（= 11-02 04:59 UTC）。11-01 正好是美国夏令时结束日，页面可能按浏览者时区显示。**稳妥起见以 2026-11-02 03:59 UTC（芝加哥时间 11-01 21:59 CST）为准**，提交前再看一次页面。随到随审，早交早出结果。
 - 奖励：8 × $500 USDC（池子 $4,000），USDC on Arc 发放。
 - “Start in Arc Studio and finish with something live on Arc mainnet that moves real USDC.”
 - 必须交付：
@@ -19,7 +19,7 @@
 | # | 要求 | 当前状态 | 证据 / 下一步 |
 |---|---|---|---|
 | 1 | Arc Studio 项目 URL（`https://studio.arc.io/app/…`） | ❌ 待完成 | 需要你登录 Arc Studio 创建项目，见 `arc-studio-workflow.md` |
-| 2 | 合约在 Arc Studio 中编写并测试 | ❌ 待完成 | 本地已有合约与 52 个 Foundry 测试；必须在 Studio 内重新生成/迭代并运行测试，留下 Studio 记录 |
+| 2 | 合约在 Arc Studio 中编写并测试 | ❌ 待完成 | 本地已有合约与 54 个 Foundry 测试；必须在 Studio 内重新生成/迭代并运行测试，留下 Studio 记录 |
 | 3 | 合约部署到 Arc mainnet | ❌ 待完成 | `deployments/arc-mainnet.json` 为 pending；地址：待完成 |
 | 4 | Arc Studio 中构建的应用，公开链接 | ❌ 待完成 | 本地 Vite 应用已完成；需在 Studio 中构建/导入并发布预览或部署；链接：待完成 |
 | 5 | 至少一笔主网 USDC 交易（合约 + 应用） | ❌ 待完成 | 交易哈希：待完成；explorer.arc.io 链接：待完成 |
@@ -35,11 +35,38 @@
 - **先向主办方确认**：已有代码在 Studio 中继续实质开发是否被接受。目前能读到的规则只写了"在 Arc Studio 之外构建的项目不合格"，没有说明这种情况。若不接受，应在 Studio 内从头实际构建一个完整核心流程（例如只做 Escrow：创建 → 注资 → 交付 → 批准），把本仓库仅作参考，并在简介中如实说明本地草稿的来源。
 - 主网部署与真实交易需要你的钱包与 USDC，我不能代为执行。
 
-## 公开部署还缺什么
-"Vite 构建通过"只证明前端能打包。公开可用至少需要：
-- **只读/无工作空间方案（最省事）**：只部署静态前端，`VITE_DEFAULT_MODE=live`、`VITE_LIVE_NETWORK=arc-mainnet`，历史由浏览器直接读 RPC（`direct-rpc`）。合约操作全部可用；SIWE、工作空间、元数据内容不可用（界面会提示服务离线）。
-- **完整方案**：另外部署 `server/`（Node ≥ 22.5，需要持久化磁盘存放 SQLite，索引器随服务常驻运行）；设置 `FLOWLEDGER_SIWE_DOMAINS` 为正式域名、`FLOWLEDGER_DB` 指向持久化磁盘、HTTPS；前后端同域（反向代理 `/api`）以避开 CORS 和第三方 Cookie 问题——服务端目前未开启 CORS。
-- 上述两种都还没有做过，也没有在任何公网环境验证过。
+## 公开部署（推荐：一个 Node 进程同时提供前端和 /api）
+
+**纯静态前端跑不通完整托管流程**：提交/重新提交交付必须先把交付说明存到服务（链上只存它的哈希，指向取不回的内容没有意义），服务不可达时界面会阻止提交。没有服务时的边界：
+
+| 功能 | 无服务时 |
+|---|---|
+| 创建项目、注资、批准、超时释放、收回、取消 | 可用（名称/说明无法保存，显示链上 ID） |
+| 提交 / 重新提交交付 | **被阻止** |
+| 请求修改 | 可用，但原因正文无法保存（只上链哈希） |
+| 双方结算（EOA 或已部署的合约钱包） | 可用（复制粘贴签名 JSON） |
+| 分账、定时付款 | 可用（标题/备注可能丢失） |
+| SIWE、工作空间、成员、预算、模板 | 不可用 |
+
+所以参赛版应部署完整服务。服务现在可以直接托管构建好的前端（同域，无 CORS、Cookie 是第一方）：
+
+```bash
+npm ci && bash scripts/setup-contracts.sh && npm run build
+# 先核对部署记录与链上一致（只读）
+npm run deploy:verify -- arc-mainnet
+# 在 .env 或环境变量中设置（服务启动时自动读取 ./.env）：
+#   FLOWLEDGER_STATIC_DIR=dist          FLOWLEDGER_HOST=127.0.0.1（同机反代）或 0.0.0.0（容器）
+#   FLOWLEDGER_DB=/持久化磁盘/flowledger.sqlite
+#   FLOWLEDGER_SIWE_DOMAINS=你的域名     FLOWLEDGER_INDEXERS=arc-mainnet
+#   FLOWLEDGER_TRUST_PROXY=1  FLOWLEDGER_SECURE_COOKIES=1（在 HTTPS 反代后面时）
+#   FLOWLEDGER_ADMIN_ADDRESSES=运维钱包（只有它们能重置线上索引器）
+npm run server
+```
+
+前面放一个负责 HTTPS 的反向代理（Caddy / Nginx / 平台自带）。注意：
+- 部署记录 `deployments/*.json` 在构建时打包进前端；**改了记录必须重新 `npm run build` 并重启服务**。
+- Web 端的 `VITE_*` 变量也是构建时生效（`VITE_DEFAULT_MODE=live`、`VITE_LIVE_NETWORK=arc-mainnet`）。
+- 已在本机验证：同一进程返回首页、SPA 路由回退、`/api/health`、静态资源，未知 `/api/*` 返回 JSON 404。**尚未在任何公网环境、HTTPS 反代或真实域名下验证。**
 
 ## 简介草稿（完成后据实修改）
 

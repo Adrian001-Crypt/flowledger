@@ -7,6 +7,7 @@ import { computeTasks, makeScope } from '../shared/metrics'
 import { useApp } from '../lib/app'
 import type { AppMode } from '../lib/deployments'
 import { fmtRelative } from '../lib/format'
+import { PendingTxPanel } from './PendingTx'
 import { Badge, Button, cx, Notice } from './ui'
 import { NetworkBanner, WalletButton } from './wallet'
 
@@ -168,7 +169,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function ModeBanners() {
-  const { mode, deployment, deploymentPending, datasetError, apiOnline, historySource, indexer, setMode, refresh } = useApp()
+  const { mode, deployment, deploymentPending, datasetError, apiOnline, historySource, health, setMode, refresh } = useApp()
+  const indexer = deployment ? health?.indexers.find((i) => i.chainId === deployment.chainId) : undefined
   const banners: ReactNode[] = []
   if (mode === 'demo') {
     banners.push(
@@ -202,15 +204,15 @@ function ModeBanners() {
       </Notice>,
     )
   }
-  if (indexer && indexer.lagBlocks !== null && indexer.lagBlocks > 20) {
+  if (indexer && (indexer.lastError || (indexer.lagBlocks !== null && indexer.lagBlocks > 20))) {
     banners.push(
-      <Notice key="lag" tone="warn" title={`Indexer is ${indexer.lagBlocks} blocks behind`}>
-        Project and payment states are current (read from contracts). Activity, splits history and analytics may be incomplete until the indexer catches up.{indexer.lastError ? ` Last error: ${indexer.lastError}` : ''}
+      <Notice key="lag" tone="warn" title={indexer.lastError ? 'Indexer is failing' : `Indexer is ${indexer.lagBlocks} blocks behind`}>
+        History is being read directly from RPC in this browser until the indexer is healthy again (slower, but complete). Project and payment states always come from the contracts.{indexer.lastError ? ` Last error: ${indexer.lastError}` : ''}
       </Notice>,
     )
   }
-  if (!banners.length) return null
-  return <div className="mb-4 space-y-2">{banners}</div>
+  if (mode !== 'demo') banners.push(<PendingTxPanel key="pending" />)
+  return <div className="mb-4 space-y-2 empty:hidden">{banners}</div>
 }
 
 export function Shell() {

@@ -9,8 +9,8 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${port}`,
-    // Uses the locally installed Google Chrome; run `npx playwright install chromium` and drop `channel` otherwise.
-    channel: process.env.E2E_CHANNEL ?? 'chrome',
+    // Locally: installed Google Chrome. In CI: Playwright's bundled Chromium (`npx playwright install chromium`).
+    channel: process.env.E2E_CHANNEL || (process.env.CI ? undefined : 'chrome'),
     viewport: { width: 1440, height: 900 },
     trace: 'retain-on-failure',
   },

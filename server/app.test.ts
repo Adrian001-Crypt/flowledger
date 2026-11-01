@@ -1,18 +1,19 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createPublicClient, custom, type PublicClient } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { createSiweMessage } from 'viem/siwe'
 import { localAnvil } from '../src/shared/chains'
 import { hashJson } from '../src/shared/hash'
 import { createApp } from './app'
+import type { Indexer } from './indexer'
 import { openDb } from './db'
 
 // Offline client: EOA signatures verify locally; any RPC call fails loudly.
 const offline = createPublicClient({ chain: localAnvil, transport: custom({ request: async () => { throw new Error('no rpc in tests') } }) }) as PublicClient
 
-function setup() {
+function setup(extra: Partial<Parameters<typeof createApp>[0]> = {}) {
   const db = openDb(':memory:')
-  const app = createApp({ db, indexers: [], clients: { 31337: offline }, allowedDomains: ['localhost:5173'], version: 'test' })
+  const app = createApp({ db, indexers: [], clients: { 31337: offline }, allowedDomains: ['localhost:5173'], version: 'test', ...extra })
   const call = async (path: string, init: RequestInit & { cookie?: string; contentType?: string } = {}) => {
     const headers: Record<string, string> = { host: 'localhost:5173', 'content-type': init.contentType ?? 'application/json' }
     if (init.cookie) headers.cookie = init.cookie
@@ -109,5 +110,58 @@ describe('content-addressed blobs', () => {
     expect(form.status).toBe(400)
     const malformed = await call('/blobs', { method: 'POST', body: '{not json' })
     expect(malformed.status).toBe(400)
+  })
+})
+
+describe('blob structure validation', () => {
+  it('rejects a well-hashed but malformed project (no milestones) and unknown kinds', async () => {
+    const { call } = setup()
+    const bad = await call('/blobs', { method: 'POST', body: JSON.stringify({ content: { kind: 'flowledger.project/v1', name: 'Malformed', description: 'No milestones array' } }) })
+    expect(bad.status).toBe(400)
+    const unknown = await call('/blobs', { method: 'POST', body: JSON.stringify({ content: { kind: 'something/v1' } }) })
+    expect(unknown.status).toBe(400)
+    const badLink = await call('/blobs', {
+      method: 'POST',
+      body: JSON.stringify({ content: { kind: 'flowledger.delivery/v1', projectId: '1', milestoneIndex: 0, note: 'x', links: ['javascript:alert(1)'], submittedBy: privateKeyToAccount(generatePrivateKey()).address, nonce: 'n' } }),
+    })
+    expect(badLink.status).toBe(400)
+  })
+  it('rejects oversized bodies before parsing', async () => {
+    const { call } = setup()
+    const res = await call('/blobs', { method: 'POST', body: JSON.stringify({ content: { kind: 'flowledger.memo/v1', title: 'x', note: 'y'.repeat(30_000) } }) })
+    expect(res.status).toBe(413)
+  })
+  it('reports truncation instead of silently dropping hashes', async () => {
+    const { call } = setup()
+    const hashes = Array.from({ length: 201 }, (_, i) => `0x${i.toString(16).padStart(64, '0')}`)
+    const res = await call(`/blobs?hashes=${hashes.join(',')}`)
+    expect(res.body.truncated).toBe(true)
+    expect((await call(`/blobs?hashes=${hashes.slice(0, 200).join(',')}`)).body.truncated).toBe(false)
+  })
+})
+
+describe('indexer resync permissions', () => {
+  const fakeIndexer = (key: string, chainId: number) => ({ cfg: { key }, chainId, reset: vi.fn(), status: () => ({ chainId }) }) as unknown as Indexer & { reset: ReturnType<typeof vi.fn> }
+
+  it('a self-created workspace owner cannot reset a live indexer; an operator can, with a cooldown', async () => {
+    const live = fakeIndexer('arc-mainnet', 5042)
+    const operatorPk = generatePrivateKey()
+    const { call } = setup({ indexers: [live], adminAddresses: [privateKeyToAccount(operatorPk).address] })
+    const user = await login(call)
+    await call('/workspaces', { method: 'POST', cookie: user.res.cookie, body: JSON.stringify({ name: 'Mine', memberName: 'Me' }) })
+    const denied = await call('/indexer/resync', { method: 'POST', cookie: user.res.cookie, body: JSON.stringify({ chainId: 5042 }) })
+    expect(denied.status).toBe(403)
+    expect(live.reset).not.toHaveBeenCalled()
+
+    const op = await login(call, operatorPk)
+    expect((await call('/indexer/resync', { method: 'POST', cookie: op.res.cookie, body: JSON.stringify({ chainId: 5042 }) })).status).toBe(200)
+    expect((await call('/indexer/resync', { method: 'POST', cookie: op.res.cookie, body: JSON.stringify({ chainId: 5042 }) })).status).toBe(429)
+    expect(live.reset).toHaveBeenCalledTimes(1)
+  })
+  it('any signed-in user may reset the local dev indexer', async () => {
+    const local = fakeIndexer('local', 31337)
+    const { call } = setup({ indexers: [local] })
+    const user = await login(call)
+    expect((await call('/indexer/resync', { method: 'POST', cookie: user.res.cookie, body: JSON.stringify({ chainId: 31337 }) })).status).toBe(200)
   })
 })

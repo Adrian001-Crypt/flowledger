@@ -20,6 +20,8 @@ jobs:
           version: v1.8.7
       - run: bash scripts/setup-contracts.sh
       - run: npm run contracts:test
+      # The committed ABIs must match the compiled contracts.
+      - run: npm run contracts:build && npm run abis && git diff --exit-code src/shared/abis.generated.ts
 
   app:
     runs-on: ubuntu-latest
@@ -34,3 +36,39 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npx vite build
+
+  # Full local stack: anvil + deploy + service/indexer, then the scripted funds flow and the browser
+  # suite. Fails (does not skip) if the local deployment or service is missing.
+  integration:
+    runs-on: ubuntu-latest
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.7
+      - run: bash scripts/setup-contracts.sh
+      - run: npx playwright install --with-deps chromium
+      - name: Start anvil
+        run: |
+          anvil --chain-id 31337 --block-time 1 --silent &
+          rpc='{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}'
+          for i in $(seq 1 30); do curl -sf -H 'content-type: application/json' -d "$rpc" http://127.0.0.1:8545 && break; sleep 1; done
+          curl -sf -H 'content-type: application/json' -d "$rpc" http://127.0.0.1:8545
+      - run: npm run local:up
+      - run: test "$(node -p "require('./deployments/local.json').status")" = deployed
+      - name: Start service
+        run: |
+          npx tsx server/index.ts > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8787/api/health
+      - run: REQUIRE_INDEXER=1 npm run local:flow
+      - run: npx playwright test
+      - if: failure()
+        run: cat server.log

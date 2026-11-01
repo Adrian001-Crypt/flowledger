@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as RTooltip from '@radix-ui/react-tooltip'
 import clsx from 'clsx'
-import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Info, Loader2, X, XCircle } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Clock, Copy, ExternalLink, Info, Loader2, X, XCircle } from 'lucide-react'
 import { forwardRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { explorerAddressUrl, explorerTxUrl } from '../shared/chains'
 import { formatUsdc } from '../shared/amounts'
@@ -362,20 +362,26 @@ export function TxProgress({ state, chainId }: { state: TxFlowState; chainId: nu
               {s.state === 'skipped' && <CheckCircle2 className="size-5 text-ink-300" />}
               {s.state === 'failed' && <XCircle className="size-5 text-rose-600" />}
               {(s.state === 'signing' || s.state === 'confirming') && <Loader2 className="size-5 animate-spin text-accent-600" />}
+              {s.state === 'unconfirmed' && <Clock className="size-5 text-amber-600" />}
               {s.state === 'pending' && <span className="size-2 rounded-full bg-ink-200" />}
             </span>
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-ink-800">{s.label}</div>
               <div className="text-xs text-ink-500">
-                {{ pending: 'Waiting', skipped: 'Not needed (allowance already sufficient)', signing: 'Confirm in your wallet…', confirming: 'Submitted · waiting for confirmation…', done: 'Confirmed on-chain', failed: 'Failed' }[s.state]}
+                {{ pending: 'Waiting', skipped: 'Not needed (allowance already sufficient)', signing: 'Confirm in your wallet…', confirming: 'Submitted · waiting for confirmation…', unconfirmed: 'Sent · not confirmed yet (will not be resent)', done: 'Confirmed on-chain', failed: 'Failed' }[s.state]}
               </div>
             </div>
             {s.hash && <TxLink hash={s.hash} chainId={chainId} />}
           </li>
         ))}
       </ol>
+      {state.phase === 'unconfirmed' && state.error && (
+        <Notice tone="warn" title="Not confirmed yet">
+          {state.error.message}
+        </Notice>
+      )}
       {state.phase === 'error' && state.error && (
-        <Notice tone={state.error.kind === 'rejected' ? 'warn' : 'error'} title={state.error.kind === 'rejected' ? 'Request rejected' : state.error.kind === 'timeout' ? 'Not confirmed yet' : 'Transaction failed'}>
+        <Notice tone={state.error.kind === 'rejected' ? 'warn' : 'error'} title={state.error.kind === 'rejected' ? 'Request rejected' : 'Transaction failed'}>
           {state.error.message}
         </Notice>
       )}

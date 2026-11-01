@@ -177,6 +177,7 @@ contract FlowEscrow is ReentrancyGuard, EIP712 {
 
         p.funded += amount;
         p.status = ProjectStatus.Active;
+        _invalidateOffers(p);
 
         uint256 beforeBal = token.balanceOf(address(this));
         token.safeTransferFrom(msg.sender, address(this), amount);
@@ -213,6 +214,7 @@ contract FlowEscrow is ReentrancyGuard, EIP712 {
         if (block.timestamp >= uint256(m.submittedAt) + p.reviewPeriod) revert Expired();
         m.status = MilestoneStatus.Pending;
         m.submittedAt = 0;
+        _invalidateOffers(p);
         unchecked {
             if (m.rejections < type(uint8).max) m.rejections++;
         }
@@ -232,6 +234,7 @@ contract FlowEscrow is ReentrancyGuard, EIP712 {
         if (block.timestamp < uint256(m.dueDate) + RECLAIM_GRACE) revert TooEarly();
 
         m.status = MilestoneStatus.Cancelled;
+        _invalidateOffers(p);
 
         uint256 avail = _available(p);
         uint256 committed = _activeTotal(projectId, p.milestoneCount);
@@ -259,6 +262,7 @@ contract FlowEscrow is ReentrancyGuard, EIP712 {
         m.submittedAt = uint64(block.timestamp);
         m.everSubmitted = true;
         m.deliveryHash = deliveryHash;
+        _invalidateOffers(p);
         emit DeliverySubmitted(projectId, index, deliveryHash);
     }
 
@@ -279,6 +283,9 @@ contract FlowEscrow is ReentrancyGuard, EIP712 {
     /// @notice Close an active project with a split both parties agreed to. The caller is one party;
     ///         `signature` must be the other party's EIP-712 signature over the exact amounts.
     ///         `payeeAmount + payerAmount` must equal the escrow currently held for this project.
+    ///         An offer is bound to the project state it was signed against: every fund, delivery,
+    ///         rejection, release or reclaim advances `settlementNonce`, so an older offer can never
+    ///         become valid again, even if the escrow later returns to the same amount.
     ///         This is a negotiated settlement, not arbitration.
     function settle(
         uint256 projectId,
@@ -381,10 +388,16 @@ contract FlowEscrow is ReentrancyGuard, EIP712 {
 
         m.status = MilestoneStatus.Released;
         p.released += amount;
+        _invalidateOffers(p);
         _refreshStatus(projectId, p);
 
         emit MilestoneReleased(projectId, index, p.payee, amount, byTimeout);
         token.safeTransfer(p.payee, amount);
+    }
+
+    /// @dev Any change to escrow or milestone state invalidates outstanding settlement offers.
+    function _invalidateOffers(Project storage p) private {
+        p.settlementNonce += 1;
     }
 
     function _available(Project storage p) private view returns (uint256) {

@@ -1,16 +1,18 @@
 # 测试结果（实际执行）
 
-执行日期：2026-10-31 / 11-01（本地），macOS arm64。工具：Node 26.13.0、forge 1.8.7（solc 0.8.30）、Vitest 5.0.5、Playwright 1.64.1（使用本机 Google Chrome，headless）、anvil（标准 Foundry）。
+执行日期：2026-10-31 / 11-01（本地；最近一次全量运行在第二轮评审修复之后，11-01 下午，全新 anvil 链），macOS arm64。工具：Node 26.13.0、forge 1.8.7（solc 0.8.30）、Vitest 5.0.5、Playwright 1.64.1（使用本机 Google Chrome，headless）、anvil（标准 Foundry）。
 
 | 命令 | 结果 |
 |---|---|
-| `cd contracts && forge test` | ✅ 4 个套件，**52 passed / 0 failed**（含 fuzz 512 runs、invariant 128 runs × depth 64） |
+| `cd contracts && forge test` | ✅ 4 个套件，**54 passed / 0 failed**（含 fuzz 512 runs、invariant 128 runs × depth 64） |
 | `npx eslint .` | ✅ 0 问题 |
 | `npx tsc -b` | ✅ 通过（web + server + scripts） |
-| `npx vitest run` | ✅ 4 个文件，**31 passed** |
+| `npx vitest run` | ✅ 8 个文件，**55 passed** |
 | `npm run build` | ✅ 通过（主包约 1.3 MB / gzip 390 KB，未做代码分割） |
 | `REQUIRE_INDEXER=1 npm run local:flow` | ✅ 端到端资金流程通过，索引器校验通过（无重复事件） |
-| `npx playwright test` | ✅ **17 passed**（16 个 Demo 页面/交互/移动端/本地账户隔离 + 1 个 Local 多账户 UI 全流程） |
+| `npm run deploy:verify -- local` | ✅ chainId、字节码（屏蔽 immutable）、`token()`、USDC 精度、部署交易均一致 |
+| 同域托管冒烟（`FLOWLEDGER_STATIC_DIR=dist`） | ✅ 首页、SPA 回退、`/api/health`、静态资源 200；未知 `/api/*` 返回 JSON 404 |
+| `npx playwright test` | ✅ **18 passed**（16 个 Demo 页面/交互/移动端/本地账户隔离 + 2 个 Local：多账户 UI 全流程、未确认交易阻断新交易） |
 
 ## 覆盖内容
 
@@ -20,6 +22,7 @@
 - 重复释放失败（批准后再批准、再超时释放）；未提交不能批准；越界索引。
 - 超额注资失败；**收回后再注资不得超过剩余需求**（由 invariant 测试发现并修复的真实缺陷）。
 - 审核超时释放（边界 = 恰好 reviewPeriod）；审核期后不能拒绝；拒绝后重新提交。
+- 结算 offer 生命周期：余额释放后再注资恢复到相同数值，旧 offer 仍被拒绝、新 offer 可执行；交付、请求修改、收回都递增 nonce（第二轮评审发现的真实缺陷，已修复）。
 - 纠纷：审核期内拒绝阻止超时释放；重新提交重置审核计时；交付过的里程碑一年后仍不能单方收回；纠纷后协商结算清空托管（`test_DisputeBlocksTimeoutAndSettlementExits`）。
 - 收回：未到 `due+7d` 失败、到点成功；交付过的不能收回；已提交不能收回；欠额注资时只退多余部分；混合释放/收回后状态正确且合约余额为 0。
 - 取消：仅 Draft 可取消；取消后不能注资。
@@ -33,6 +36,10 @@
 - 金额解析/格式化（整数、无浮点、往返一致、非法输入）、Arc 18→6 位截断、百分比→基点、分账预览与合约一致。
 - Demo 数据一致性（事件与状态吻合、无伪造交易哈希、时间有序）；指标口径（托管只计一次、内部转账与存入不算收付、客户视角、可领取）；任务/通知；里程碑派生状态；现金流净额。
 - 错误映射（钱包拒绝、合约自定义错误）；CSV 转义与公式注入防护。
+- 交易流程（`src/lib/tx.test.ts`，用模拟 React 驱动真实 hook）：超时 → 未确认并记录哈希；未确认时不再发送（含重新挂载）；再次查询使用原哈希并继续剩余步骤；再次超时仍为未确认；广播后 RPC 出错视为未知；回滚后允许有意重试。去掉阻断检查后对应用例失败。
+- 元数据：各 kind 的合法/非法样例（缺数组、null、错 kind、对象标题、多余字段、非数字 projectId、非 http(s) 链接、不属于该里程碑/payee 的交付）；`loadChainDataset` 遇到坏项目和坏备注时其余数据照常加载。
+- 服务端：畸形项目/未知 kind/危险链接写入被拒；超大请求体 413；超过 200 个哈希返回 `truncated`；自建工作空间的 owner 不能重置线上索引器，运维可以且有冷却；本地索引器任何登录用户可重置。
+- 索引器（`server/indexer.test.ts`，真实 Indexer + SQLite + 编排的 RPC 时序）：同步等待 RPC 时发生重置，旧结果被丢弃、游标不前移、下一轮从部署区块开始。去掉修复后用例失败。
 - API：SIWE 登录、nonce 重放失败、错误域名/缺少过期时间/已过期/签名不匹配失败、未登录访问失败；角色（Viewer 不能改预算、最后一个 Owner 不能降级、非成员 403）；模板校验；blob 规范哈希；非 JSON 与畸形 JSON 返回 400（**测试发现畸形 JSON 原先返回 500，已修复**）。
 
 ### 端到端
@@ -50,6 +57,8 @@
 - **未在 Arc 测试网或主网执行任何交易**；未在 Arc Studio 中运行测试。
 - 未用 Arc Foundry `arc-anvil` 测试（本机缺 libusb）；Arc 特有行为（20 gwei 下限、黑名单、系统发射器日志）只按文档实现，未实测。
 - 未用真实浏览器钱包扩展（MetaMask/Rabby）测试；钱包拒绝签名只做了单元测试（mock 连接器无法模拟拒绝）。
-- 协商结算的 UI 流程（签名 offer → 对方执行）未做浏览器自动化测试；合约层已覆盖。
+- 协商结算的 UI 流程（签名 offer → 对方执行）未做浏览器自动化测试；合约层已覆盖。ERC-1271 合约钱包签名没有自动化测试。
+- 交易恢复只测了逻辑层（模拟 RPC）和注入的未确认记录；没有在真实拥堵、被加速/替换的交易上测试。
+- GitHub Actions CI 未在 GitHub 上实际运行过（仓库未推送）。
 - 无性能/负载测试；索引器长时间运行、RPC 限流未测试。
 - 无形式化验证、无第三方审计。

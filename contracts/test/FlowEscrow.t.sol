@@ -57,6 +57,10 @@ contract FlowEscrowTest is BaseTest {
         return abi.encodePacked(r, s, v);
     }
 
+    function _nonce(uint256 id) internal view returns (uint256) {
+        return escrow.getProject(id).settlementNonce;
+    }
+
     // ------------------------------------------------------------ happy path
 
     function test_FullLifecycle() public {
@@ -260,7 +264,7 @@ contract FlowEscrowTest is BaseTest {
 
         uint256 held = escrow.available(id);
         uint256 deadline = block.timestamp + 1 days;
-        bytes memory sig = _sign(clientPk, id, 300e6, held - 300e6, 0, deadline);
+        bytes memory sig = _sign(clientPk, id, 300e6, held - 300e6, _nonce(id), deadline);
         uint256 cBefore = usdc.balanceOf(client);
         vm.prank(studio);
         escrow.settle(id, 300e6, held - 300e6, deadline, sig);
@@ -364,7 +368,7 @@ contract FlowEscrowTest is BaseTest {
         vm.prank(client);
         escrow.approveMilestone(id, 0); // 3500 left
         uint256 deadline = block.timestamp + 1 days;
-        bytes memory sig = _sign(studioPk, id, 2_000e6, 1_500e6, 0, deadline);
+        bytes memory sig = _sign(studioPk, id, 2_000e6, 1_500e6, _nonce(id), deadline);
         uint256 cBefore = usdc.balanceOf(client);
         uint256 sBefore = usdc.balanceOf(studio);
         vm.prank(client);
@@ -378,7 +382,7 @@ contract FlowEscrowTest is BaseTest {
     function test_SettlementReplayFails() public {
         uint256 id = _createFunded();
         uint256 deadline = block.timestamp + 1 days;
-        bytes memory sig = _sign(studioPk, id, 0, 4_500e6, 0, deadline);
+        bytes memory sig = _sign(studioPk, id, 0, 4_500e6, _nonce(id), deadline);
         vm.prank(client);
         escrow.settle(id, 0, 4_500e6, deadline, sig);
         vm.prank(client);
@@ -389,7 +393,7 @@ contract FlowEscrowTest is BaseTest {
     function test_SettlementExpired() public {
         uint256 id = _createFunded();
         uint256 deadline = block.timestamp + 1 days;
-        bytes memory sig = _sign(studioPk, id, 0, 4_500e6, 0, deadline);
+        bytes memory sig = _sign(studioPk, id, 0, 4_500e6, _nonce(id), deadline);
         vm.warp(deadline + 1);
         vm.prank(client);
         vm.expectRevert(FlowEscrow.Expired.selector);
@@ -399,7 +403,7 @@ contract FlowEscrowTest is BaseTest {
     function test_SettlementAmountsMustMatchSigned() public {
         uint256 id = _createFunded();
         uint256 deadline = block.timestamp + 1 days;
-        bytes memory sig = _sign(studioPk, id, 1_000e6, 3_500e6, 0, deadline);
+        bytes memory sig = _sign(studioPk, id, 1_000e6, 3_500e6, _nonce(id), deadline);
         vm.prank(client);
         vm.expectRevert(FlowEscrow.BadSignature.selector);
         escrow.settle(id, 500e6, 4_000e6, deadline, sig);
@@ -408,7 +412,7 @@ contract FlowEscrowTest is BaseTest {
     function test_SettlementMustEqualEscrow() public {
         uint256 id = _createFunded();
         uint256 deadline = block.timestamp + 1 days;
-        bytes memory sig = _sign(studioPk, id, 1_000e6, 1_000e6, 0, deadline);
+        bytes memory sig = _sign(studioPk, id, 1_000e6, 1_000e6, _nonce(id), deadline);
         vm.prank(client);
         vm.expectRevert(FlowEscrow.AmountMismatch.selector);
         escrow.settle(id, 1_000e6, 1_000e6, deadline, sig);
@@ -417,7 +421,7 @@ contract FlowEscrowTest is BaseTest {
     function test_SettlementOwnSignatureRejected() public {
         uint256 id = _createFunded();
         uint256 deadline = block.timestamp + 1 days;
-        bytes memory sig = _sign(clientPk, id, 0, 4_500e6, 0, deadline);
+        bytes memory sig = _sign(clientPk, id, 0, 4_500e6, _nonce(id), deadline);
         vm.prank(client);
         vm.expectRevert(FlowEscrow.BadSignature.selector);
         escrow.settle(id, 0, 4_500e6, deadline, sig);
@@ -426,7 +430,7 @@ contract FlowEscrowTest is BaseTest {
     function test_SettlementStrangerRejected() public {
         uint256 id = _createFunded();
         uint256 deadline = block.timestamp + 1 days;
-        bytes memory sig = _sign(studioPk, id, 0, 4_500e6, 0, deadline);
+        bytes memory sig = _sign(studioPk, id, 0, 4_500e6, _nonce(id), deadline);
         vm.prank(stranger);
         vm.expectRevert(FlowEscrow.NotParty.selector);
         escrow.settle(id, 0, 4_500e6, deadline, sig);
@@ -435,7 +439,7 @@ contract FlowEscrowTest is BaseTest {
     function test_SettlementStaleAfterReleaseOrNonceBump() public {
         uint256 id = _createFunded();
         uint256 deadline = block.timestamp + 1 days;
-        bytes memory sig = _sign(clientPk, id, 4_500e6, 0, 0, deadline);
+        bytes memory sig = _sign(clientPk, id, 4_500e6, 0, _nonce(id), deadline);
         // Client bumps nonce: the old offer is dead.
         vm.prank(client);
         escrow.bumpSettlementNonce(id);
@@ -443,7 +447,7 @@ contract FlowEscrowTest is BaseTest {
         vm.expectRevert(FlowEscrow.BadSignature.selector);
         escrow.settle(id, 4_500e6, 0, deadline, sig);
         // A release changes the escrow amount: old amounts no longer add up.
-        bytes memory sig2 = _sign(clientPk, id, 4_500e6, 0, 1, deadline);
+        bytes memory sig2 = _sign(clientPk, id, 4_500e6, 0, _nonce(id), deadline);
         _submit(id, 0);
         vm.prank(client);
         escrow.approveMilestone(id, 0);
@@ -452,11 +456,61 @@ contract FlowEscrowTest is BaseTest {
         escrow.settle(id, 4_500e6, 0, deadline, sig2);
     }
 
+    /// Regression (external review): an offer signed when escrow was 1000 must not come back to life
+    /// after a release and a re-deposit restore escrow to 1000.
+    function test_OldOfferDoesNotReviveWhenEscrowReturnsToSameAmount() public {
+        uint256 id = _create();
+        vm.prank(client);
+        escrow.fund(id, 1_000e6);
+        uint256 deadline = block.timestamp + 7 days;
+        bytes memory oldSig = _sign(studioPk, id, 0, 1_000e6, _nonce(id), deadline);
+
+        _submit(id, 0);
+        vm.prank(client);
+        escrow.approveMilestone(id, 0);
+        vm.prank(client);
+        escrow.fund(id, 1_000e6);
+        assertEq(escrow.available(id), 1_000e6);
+
+        vm.prank(client);
+        vm.expectRevert(FlowEscrow.BadSignature.selector);
+        escrow.settle(id, 0, 1_000e6, deadline, oldSig);
+
+        // A fresh offer for the current state still works.
+        bytes memory newSig = _sign(studioPk, id, 0, 1_000e6, _nonce(id), deadline);
+        vm.prank(client);
+        escrow.settle(id, 0, 1_000e6, deadline, newSig);
+        assertEq(uint8(escrow.getProject(id).status), uint8(FlowEscrow.ProjectStatus.Settled));
+    }
+
+    /// Every state change advances the nonce, including deliveries, rejections and reclaims.
+    function test_EveryStateChangeInvalidatesOffers() public {
+        uint256 id = _createFunded();
+        uint256 deadline = block.timestamp + 60 days;
+        uint256 n = _nonce(id);
+        bytes memory sig = _sign(clientPk, id, 0, 4_500e6, n, deadline);
+
+        _submit(id, 0);
+        assertEq(_nonce(id), n + 1);
+        vm.prank(studio);
+        vm.expectRevert(FlowEscrow.BadSignature.selector);
+        escrow.settle(id, 0, 4_500e6, deadline, sig);
+
+        vm.prank(client);
+        escrow.rejectDelivery(id, 0, keccak256("r"));
+        assertEq(_nonce(id), n + 2);
+
+        vm.warp(block.timestamp + 20 days + escrow.RECLAIM_GRACE());
+        vm.prank(client);
+        escrow.reclaimOverdue(id, 1);
+        assertEq(_nonce(id), n + 3);
+    }
+
     function test_SettlementSignatureBoundToContract() public {
         uint256 id = _createFunded();
         FlowEscrow other = new FlowEscrow(IERC20(address(usdc)));
         uint256 deadline = block.timestamp + 1 days;
-        bytes32 digest = other.settlementDigest(id, 0, 4_500e6, 0, deadline);
+        bytes32 digest = other.settlementDigest(id, 0, 4_500e6, _nonce(id), deadline);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(studioPk, digest);
         vm.prank(client);
         vm.expectRevert(FlowEscrow.BadSignature.selector);

@@ -48,11 +48,11 @@ export async function verifySiwe(db: DB, message: string, signature: Hex, o: Ver
   return { address: getAddress(parsed.address), chainId: parsed.chainId, expiresAt: now() + SESSION_TTL_S }
 }
 
-export function createSession(c: Context, db: DB, s: { address: Address; chainId: number; expiresAt: number }) {
+export function createSession(c: Context, db: DB, s: { address: Address; chainId: number; expiresAt: number }, secure: boolean) {
   const token = randomBytes(32).toString('base64url')
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now())
   db.prepare('INSERT INTO sessions (token_hash, address, chain_id, expires_at) VALUES (?, ?, ?, ?)').run(sha(token), s.address, s.chainId, s.expiresAt)
-  setCookie(c, COOKIE, token, { httpOnly: true, sameSite: 'Lax', secure: new URL(c.req.url).protocol === 'https:', path: '/', maxAge: SESSION_TTL_S })
+  setCookie(c, COOKIE, token, { httpOnly: true, sameSite: 'Lax', secure, path: '/', maxAge: SESSION_TTL_S })
 }
 
 export function getSession(c: Context, db: DB): { address: Address; chainId: number; expiresAt: number } | null {

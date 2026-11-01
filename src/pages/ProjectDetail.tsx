@@ -1,13 +1,14 @@
 import { ArrowLeft, CheckCircle2, ExternalLink, FileText, Handshake, ShieldAlert, Split } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { erc20Abi, verifyTypedData, type Address, type Hex } from 'viem'
+import { erc20Abi, type Address, type Hex } from 'viem'
 import { useConnection, useSignTypedData } from 'wagmi'
 import { flowEscrowAbi } from '../shared/abis.generated'
 import { AmountError, formatUsdc, parseUsdc } from '../shared/amounts'
 import { ESCROW_RULES, escrowHeld, isCovered, milestoneView, type Dataset, type Milestone, type Project } from '../shared/domain'
 import { describeEvent } from '../shared/events'
 import { hashJson, type DeliveryMetadata } from '../shared/hash'
+import { deliveryFor } from '../shared/metadata'
 import { api } from '../lib/api'
 import { useApp, useLabeler } from '../lib/app'
 import { randomNonce, useBlob } from '../lib/blobs'
@@ -18,7 +19,7 @@ import { ActionDialog } from '../components/ActionDialog'
 import { EscrowBar, EscrowLegend } from '../components/charts'
 import { AmountInput } from '../components/forms'
 import { AddressChip, Amount, Badge, Button, Card, CardHeader, CopyButton, Empty, Field, Modal, Notice, OriginBadge, PageHeader, Stat, StatusBadge, SummaryRow, TxLink } from '../components/ui'
-import { useActionGate, useBalances } from '../components/wallet'
+import { balanceError, useActionGate, useBalances } from '../components/wallet'
 import { WithData } from './common'
 
 type Action =
@@ -183,7 +184,8 @@ function MilestoneRow({ d, p, m, isPayer, isPayee, releaseTx, onAction, onDelive
   onAction: (a: Action) => void; onDeliver: () => void; onReject: () => void
 }) {
   const v = milestoneView(p, m, d.now)
-  const delivery = useBlob<DeliveryMetadata>(m.deliveryHash, d.origin === 'chain')
+  const parseDelivery = useCallback((v: unknown) => deliveryFor(v, { projectId: p.id, milestoneIndex: m.index, payee: p.payee }), [p.id, m.index, p.payee])
+  const delivery = useBlob(m.deliveryHash, parseDelivery, d.origin === 'chain')
   const reviewEnds = m.submittedAt + p.reviewPeriod
   return (
     <li className="px-5 py-4">
@@ -218,8 +220,10 @@ function MilestoneRow({ d, p, m, isPayer, isPayee, releaseTx, onAction, onDelive
               {delivery.data.content.links.map((l) => (
                 <a key={l} href={l} target="_blank" rel="noreferrer noopener" className="mt-1 flex items-center gap-1 break-all text-accent-700 hover:underline"><ExternalLink className="size-3 shrink-0" />{l}</a>
               ))}
-              <div className="mt-1 text-ink-400">{delivery.data.verified ? 'Hash verified against on-chain reference' : 'Hash mismatch — do not trust this content'}</div>
+              <div className="mt-1 text-ink-400">Hash verified against the on-chain reference</div>
             </>
+          ) : delivery.data?.status === 'hash-mismatch' || delivery.data?.status === 'invalid' ? (
+            <p className="mt-1 text-rose-700">The stored delivery note {delivery.data.status === 'invalid' ? 'is malformed or does not belong to this milestone' : 'does not match the on-chain hash'}, so it is not shown. On-chain reference: <span className="font-mono">{shortAddress(m.deliveryHash, 8)}</span></p>
           ) : (
             <p className="mt-1 text-ink-500">Content not available from the workspace service. On-chain reference: <span className="font-mono">{shortAddress(m.deliveryHash, 8)}</span></p>
           )}
@@ -252,10 +256,11 @@ function DeliveryForm({ m, p, onClose, onReady }: { m: Milestone | null; p: Proj
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const linkList = links.split('\n').map((l) => l.trim()).filter(Boolean)
-  const badLink = linkList.find((l) => !/^https?:\/\/[^\s]+$/i.test(l))
+  const badLink = linkList.find((l) => !/^https?:\/\/[^\s]+$/i.test(l) || l.length > 500)
+  const tooMany = linkList.length > 10
   return (
     <Modal open={!!m} onOpenChange={(o) => !o && onClose()} title={`Submit delivery · M${(m?.index ?? 0) + 1} ${m?.title ?? ''}`} description="Write a delivery note and add links to the files (Figma, Drive, GitHub…). The content is stored by the workspace service; only its hash goes on-chain. Do not paste secrets." wide
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="accent" loading={busy} disabled={!note.trim() || !!badLink} onClick={async () => {
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="accent" loading={busy} disabled={!note.trim() || !!badLink || tooMany} onClick={async () => {
         if (!m || !address) return
         setBusy(true)
         setError(null)
@@ -273,8 +278,8 @@ function DeliveryForm({ m, p, onClose, onReady }: { m: Milestone | null; p: Proj
         }
       }}>Continue</Button></>}>
       <div className="space-y-4">
-        <Field label="Delivery note" htmlFor="dnote"><textarea id="dnote" className="input min-h-28" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What was delivered, how to review it, known gaps…" /></Field>
-        <Field label="Links (one per line)" htmlFor="dlinks" error={badLink ? `Not a valid http(s) link: ${badLink}` : null} hint="FlowLedger does not host files. Use links with your own access control."><textarea id="dlinks" className="input min-h-20 font-mono text-xs" value={links} onChange={(e) => setLinks(e.target.value)} placeholder="https://www.figma.com/file/…" /></Field>
+        <Field label="Delivery note" htmlFor="dnote"><textarea id="dnote" className="input min-h-28" maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What was delivered, how to review it, known gaps…" /></Field>
+        <Field label="Links (one per line)" htmlFor="dlinks" error={badLink ? `Not a valid http(s) link (max 500 characters): ${badLink}` : tooMany ? 'At most 10 links' : null} hint="FlowLedger does not host files. Use links with your own access control."><textarea id="dlinks" className="input min-h-20 font-mono text-xs" value={links} onChange={(e) => setLinks(e.target.value)} placeholder="https://www.figma.com/file/…" /></Field>
         {error && <Notice tone="error">{error}</Notice>}
       </div>
     </Modal>
@@ -300,13 +305,13 @@ function RejectForm({ m, onClose, onReady }: { m: Milestone | null; onClose: () 
         setReason('')
         onReady(m, h, content.reason)
       }}>Continue</Button></>}>
-      <Field label="What needs to change?" htmlFor="rreason"><textarea id="rreason" className="input min-h-24" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      <Field label="What needs to change?" htmlFor="rreason"><textarea id="rreason" className="input min-h-24" maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
     </Modal>
   )
 }
 
 function SettlementPanel({ d, p, isPayer, onExecute, onBump }: { d: Dataset; p: Project; isPayer: boolean; onExecute: (o: SettlementOffer) => void; onBump: () => void }) {
-  const { deployment } = useApp()
+  const { deployment, publicClient } = useApp()
   const { address } = useConnection()
   const sign = useSignTypedData()
   const gate = useActionGate()
@@ -351,11 +356,14 @@ function SettlementPanel({ d, p, isPayer, onExecute, onBump }: { d: Dataset; p: 
       if (o.projectId !== p.id.toString()) throw new Error(`Offer is for project #${o.projectId}`)
       const counterparty = isPayer ? p.payee : p.payer
       if (o.signer.toLowerCase() !== counterparty.toLowerCase()) throw new Error('Offer must be signed by the other party of this project')
-      if (BigInt(o.nonce) !== p.settlementNonce) throw new Error('Offer nonce is stale (it was revoked or superseded)')
+      if (BigInt(o.nonce) !== p.settlementNonce) throw new Error('Offer is stale: the project changed (deposit, delivery, review or release) or offers were revoked after it was signed')
       if (BigInt(o.payeeAmount) + BigInt(o.payerAmount) !== held) throw new Error(`Amounts add up to ${formatUsdc(BigInt(o.payeeAmount) + BigInt(o.payerAmount))}, but escrow holds ${formatUsdc(held)}`)
       if (BigInt(o.deadline) <= BigInt(d.now)) throw new Error('Offer has expired')
-      const ok = await verifyTypedData({ address: o.signer, domain, types, primaryType: 'Settlement', message: { projectId: BigInt(o.projectId), payeeAmount: BigInt(o.payeeAmount), payerAmount: BigInt(o.payerAmount), nonce: BigInt(o.nonce), deadline: BigInt(o.deadline) }, signature: o.signature })
-      if (!ok) throw new Error('Signature does not match these terms (smart-contract wallets are verified on-chain at execution)')
+      if (!publicClient) throw new Error('No RPC connection to verify the signature')
+      // The chain-bound verifier also accepts ERC-1271 signatures from deployed smart-contract wallets,
+      // matching the contract's SignatureChecker. Counterfactual (undeployed) wallets are not supported.
+      const ok = await publicClient.verifyTypedData({ address: o.signer, domain, types, primaryType: 'Settlement', message: { projectId: BigInt(o.projectId), payeeAmount: BigInt(o.payeeAmount), payerAmount: BigInt(o.payerAmount), nonce: BigInt(o.nonce), deadline: BigInt(o.deadline) }, signature: o.signature })
+      if (!ok) throw new Error('Signature does not match these terms or was not made by the other party')
       onExecute(o)
     } catch (e) {
       setPasteErr((e as Error).message)
@@ -367,7 +375,7 @@ function SettlementPanel({ d, p, isPayer, onExecute, onBump }: { d: Dataset; p: 
       <CardHeader title="Mutual settlement" subtitle="Close the project with a split both parties sign. Not arbitration." />
       <div className="space-y-5 p-5">
         <Notice tone="info">
-          Escrow held: <b>{formatUsdc(held)}</b>. A settlement must distribute exactly this amount. It becomes invalid automatically if escrow changes, the deadline passes, or either party revokes.
+          Escrow held: <b>{formatUsdc(held)}</b>. A settlement must distribute exactly this amount. An offer is tied to the project’s current state: any deposit, delivery, change request, release or reclaim makes it invalid for good, as do the deadline and a revoke.
         </Notice>
         <div className="space-y-3">
           <div className="text-xs font-semibold tracking-wide text-ink-500 uppercase">1 · Sign an offer</div>
@@ -415,7 +423,7 @@ function ProjectActionDialog({ action, p, onClose, fundable }: { action: Action;
     try {
       amount = parseUsdc(amountStr)
       if (amount > snap.fundable) amountErr = `At most ${formatUsdc(snap.fundable)} can be deposited (unpaid milestones minus escrow held)`
-      else if (balances.data && amount > balances.data.spendable) amountErr = `Insufficient USDC: at most ${formatUsdc(balances.data.spendable)} can be deposited${balances.data.gasFromUsdc ? ' (a little USDC is kept back for gas)' : ''}`
+      else amountErr = balanceError(balances, amount, 'deposited')
     } catch (e) {
       amountErr = e instanceof AmountError ? e.message : 'Invalid amount'
     }
@@ -443,7 +451,7 @@ function ProjectActionDialog({ action, p, onClose, fundable }: { action: Action;
           warning={balances.data?.gasFromUsdc ? <Notice tone="info">On Arc, gas is paid from the same USDC balance, so {formatUsdc(balances.data.usdc - balances.data.spendable)} is kept back for fees.</Notice> : undefined}
           steps={() => amount === null || amountErr ? null : [
             { label: `Approve ${formatUsdc(amount)} for FlowEscrow`, needed: async () => (await publicClient!.readContract({ address: deployment!.usdc, abi: erc20Abi, functionName: 'allowance', args: [address!, escrow] })) < amount!, call: { address: deployment!.usdc, abi: erc20Abi, functionName: 'approve', args: [escrow, amount] } },
-            { label: `Deposit ${formatUsdc(amount)}`, call: call('fund', [p.id, amount]) },
+            { label: `Deposit ${formatUsdc(amount)}`, spendsUsdc: amount, call: call('fund', [p.id, amount]) },
           ]}
         />
       )

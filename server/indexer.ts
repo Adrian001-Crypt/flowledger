@@ -30,6 +30,9 @@ export interface IndexerStatus {
   syncing: boolean
 }
 
+/** Thrown when a reset happened while this sync work was waiting on RPC; its results are dropped. */
+class StaleSync extends Error {}
+
 export function loadDeployment(key: string): ReadyDeployment | null {
   const file = resolve(import.meta.dirname, `../deployments/${key}.json`)
   if (!existsSync(file)) return null
@@ -47,13 +50,17 @@ export function loadDeployment(key: string): ReadyDeployment | null {
  * - inserts with PRIMARY KEY (chain_id, tx_hash, log_index) → idempotent / dedup on retries;
  * - each chunk is written in one transaction together with the cursor (resumable after crashes);
  * - detects a changed block hash at the cursor (chain reset / reorg) and resyncs from the deploy block;
- * - backfills ERC-20 transfers when new tracked addresses appear.
+ * - backfills ERC-20 transfers when new tracked addresses appear;
+ * - a reset bumps `generation`: work started before it (awaiting RPC) is discarded instead of
+ *   writing old results and an old cursor over the fresh state.
  */
 export class Indexer {
   client: PublicClient
   deployment: ReadyDeployment
   head: number | null = null
   syncing = false
+  /** Incremented by every reset; in-flight sync work from an older generation must not commit. */
+  generation = 0
   private timer: NodeJS.Timeout | null = null
   private stopped = false
 
@@ -79,6 +86,7 @@ export class Indexer {
   }
 
   reset(reason: string) {
+    this.generation++
     this.db.exec('BEGIN')
     this.db.prepare('DELETE FROM events WHERE chain_id = ?').run(this.chainId)
     this.db.prepare('DELETE FROM sync_state WHERE chain_id = ?').run(this.chainId)
@@ -139,6 +147,7 @@ export class Indexer {
   async tick() {
     if (this.syncing) return
     this.syncing = true
+    const gen = this.generation
     try {
       const head = Number(await this.client.getBlockNumber())
       this.head = head
@@ -148,21 +157,22 @@ export class Indexer {
         const blk = s.cursor <= head ? await this.client.getBlock({ blockNumber: BigInt(s.cursor) }).catch(() => null) : null
         if (!blk || blk.hash !== s.cursor_hash) {
           this.reset(`block ${s.cursor} hash changed (reorg or chain reset)`)
-          s = this.state()
+          return // the next tick starts cleanly from the deploy block in the new generation
         }
       }
-      await this.backfillTracked()
+      await this.backfillTracked(gen)
       s = this.state()
       const target = head - this.cfg.confirmations
       const tracked = this.trackedFn()
       let from = s.cursor + 1
       while (from <= target && !this.stopped) {
         const to = Math.min(target, from + this.cfg.chunk - 1)
-        await this.indexRange(from, to, tracked, true)
+        await this.indexRange(gen, from, to, tracked, true)
         from = to + 1
       }
-      this.db.prepare('UPDATE sync_state SET last_sync_at = ?, last_error = NULL WHERE chain_id = ?').run(new Date().toISOString(), this.chainId)
+      if (gen === this.generation) this.db.prepare('UPDATE sync_state SET last_sync_at = ?, last_error = NULL WHERE chain_id = ?').run(new Date().toISOString(), this.chainId)
     } catch (e) {
+      if (e instanceof StaleSync) return
       this.db.prepare('UPDATE sync_state SET last_error = ? WHERE chain_id = ?').run(String((e as Error).message).slice(0, 300), this.chainId)
     } finally {
       this.syncing = false
@@ -170,7 +180,7 @@ export class Indexer {
   }
 
   /** Fetch + decode logs for [from, to]; write events (and optionally advance the cursor) atomically. */
-  private async indexRange(from: number, to: number, tracked: Address[], advance: boolean, tokenOnly = false) {
+  private async indexRange(gen: number, from: number, to: number, tracked: Address[], advance: boolean, tokenOnly = false) {
     const d = this.deployment
     const fromBlock = BigInt(from)
     const toBlock = BigInt(to)
@@ -191,6 +201,8 @@ export class Indexer {
     for (const bn of new Set(logs.map((l) => l.log.blockNumber!))) times.set(bn, Number((await this.client.getBlock({ blockNumber: bn })).timestamp))
     const endBlock = advance ? await this.client.getBlock({ blockNumber: toBlock }) : null
 
+    // No await between this check and COMMIT, so a reset cannot interleave with the write.
+    if (gen !== this.generation) throw new StaleSync()
     const insert = this.db.prepare('INSERT OR IGNORE INTO events (chain_id, tx_hash, log_index, block_number, block_hash, timestamp, contract, name, args) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     this.db.exec('BEGIN')
     try {
@@ -208,16 +220,17 @@ export class Indexer {
   }
 
   /** When workspaces add addresses, backfill their token transfers up to the cursor. */
-  private async backfillTracked() {
+  private async backfillTracked(gen: number) {
     const s = this.state()
     const known = new Set((JSON.parse(s.tracked) as string[]).map((a) => a.toLowerCase()))
     const current = this.trackedFn()
     const added = current.filter((a) => !known.has(a.toLowerCase()))
     if (added.length && s.cursor >= this.deployment.deployBlock) {
       for (let from = this.deployment.deployBlock; from <= s.cursor; from += this.cfg.chunk) {
-        await this.indexRange(from, Math.min(s.cursor, from + this.cfg.chunk - 1), added, false, true)
+        await this.indexRange(gen, from, Math.min(s.cursor, from + this.cfg.chunk - 1), added, false, true)
       }
     }
+    if (gen !== this.generation) throw new StaleSync()
     if (added.length || current.length !== known.size) {
       this.db.prepare('UPDATE sync_state SET tracked = ? WHERE chain_id = ?').run(JSON.stringify(current), this.chainId)
     }

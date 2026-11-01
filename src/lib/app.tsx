@@ -13,6 +13,7 @@ import { deploymentFor, LIVE_NETWORK, MODE_KEY, rawDeploymentFor, storedMode, ty
 import { isLocalConnector } from './wagmi'
 
 const WS_KEY = 'flowledger.workspace'
+const INDEXER_MAX_LAG = 20
 
 interface Session {
   address: Address
@@ -80,7 +81,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   })
   const health = healthQ.data ?? null
   const apiOnline = !!health?.ok
-  const indexerReady = !!deployment && !!health?.indexers.some((i) => i.chainId === deployment.chainId)
+  // Only use the indexer while it is healthy and caught up; otherwise read history directly from RPC
+  // rather than show an incomplete ledger as if it were complete.
+  const indexerReady = !!deployment && !!health?.indexers.some((i) => i.chainId === deployment.chainId && !i.lastError && i.lagBlocks !== null && i.lagBlocks <= INDEXER_MAX_LAG)
 
   // ---- session
   const [sessionOverride, setSessionOverride] = useState<Session | null | undefined>(undefined)

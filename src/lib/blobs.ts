@@ -2,18 +2,25 @@ import { useQuery } from '@tanstack/react-query'
 import { hashJson } from '../shared/hash'
 import { api } from './api'
 
-/** Fetch a content-addressed blob and verify its hash locally. */
-export function useBlob<T>(hash: string | null | undefined, enabled = true) {
+export type BlobStatus = 'ok' | 'missing' | 'hash-mismatch' | 'invalid'
+
+/**
+ * Fetch a content-addressed blob, verify its hash locally, then validate its structure with `parse`.
+ * `content` is non-null only when both checks pass; anything else must not be rendered as content.
+ */
+export function useBlob<T>(hash: string | null | undefined, parse: (v: unknown) => T | null, enabled = true) {
   return useQuery({
-    queryKey: ['blob', hash],
+    queryKey: ['blob', hash, parse],
     enabled: !!hash && enabled,
     staleTime: Infinity,
     retry: false,
-    queryFn: async () => {
+    queryFn: async (): Promise<{ content: T | null; status: BlobStatus }> => {
       const { blobs } = await api.getBlobs([hash!.toLowerCase()])
-      const content = (blobs as Record<string, unknown>)[hash!.toLowerCase()]
-      if (content === undefined) return { content: null as T | null, verified: false }
-      return { content: content as T, verified: hashJson(content).toLowerCase() === hash!.toLowerCase() }
+      const raw = (blobs as Record<string, unknown>)[hash!.toLowerCase()]
+      if (raw === undefined) return { content: null, status: 'missing' }
+      if (hashJson(raw).toLowerCase() !== hash!.toLowerCase()) return { content: null, status: 'hash-mismatch' }
+      const content = parse(raw)
+      return content ? { content, status: 'ok' } : { content: null, status: 'invalid' }
     },
   })
 }

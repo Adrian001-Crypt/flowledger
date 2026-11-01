@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { getConnInfo } from '@hono/node-server/conninfo'
 import { Hono, type Context } from 'hono'
 import { getAddress, isAddress, type Address, type Hex, type PublicClient } from 'viem'
 import { canonicalJson, hashJson } from '../src/shared/hash'
+import { metadataError } from '../src/shared/metadata'
 import { can, roleOf, workspaceAddresses, type AppActivity, type Permission, type Role, type Workspace } from '../src/shared/workspace'
 import { createSession, destroySession, getSession, issueNonce, verifySiwe } from './auth'
 import type { DB } from './db'
@@ -13,7 +15,16 @@ export interface AppDeps {
   clients: Record<number, PublicClient>
   allowedDomains: string[]
   version: string
+  /** Platform operators allowed to reset a live indexer. Workspace roles never grant this. */
+  adminAddresses?: string[]
+  /** Behind a TLS-terminating reverse proxy: trust X-Forwarded-For / X-Forwarded-Proto from it. */
+  trustProxy?: boolean
+  /** Always mark the session cookie Secure (set in production behind HTTPS). */
+  secureCookies?: boolean
 }
+
+const MAX_BLOB_BODY = 20_000
+const MAX_BLOBS_PER_REQUEST = 200
 
 class HttpError extends Error {
   constructor(public status: 400 | 401 | 403 | 404 | 413 | 429, message: string) {
@@ -67,9 +78,31 @@ export function createApp(deps: AppDeps) {
     await next()
   })
 
+  const RESYNC_COOLDOWN_MS = 10 * 60_000
+  const lastResync = new Map<number, number>()
+  const admins = new Set((deps.adminAddresses ?? []).map((a) => a.toLowerCase()))
+
+  /** Client address for rate limiting. Forwarded headers are only honoured from a trusted proxy. */
+  const clientKey = (c: Context) => {
+    if (deps.trustProxy) {
+      const fwd = c.req.header('x-forwarded-for')
+      // The proxy appends the address it saw; earlier entries are client-supplied and spoofable.
+      const last = fwd?.split(',').pop()?.trim()
+      if (last) return last
+    }
+    try {
+      return getConnInfo(c).remote.address ?? 'unknown'
+    } catch {
+      return 'unknown' // app.request() in tests has no socket
+    }
+  }
+  const isHttps = (c: Context) =>
+    !!deps.secureCookies || (deps.trustProxy && c.req.header('x-forwarded-proto') === 'https') || new URL(c.req.url).protocol === 'https:'
+
   const rateLimit = (c: Context, bucket: string, perMinute: number) => {
-    const key = `${bucket}:${c.req.header('x-forwarded-for') ?? 'local'}`
+    const key = `${bucket}:${clientKey(c)}`
     const now = Date.now()
+    if (hits.size > 10_000) for (const [k, v] of hits) if (now - v.t > 60_000) hits.delete(k)
     const h = hits.get(key)
     if (!h || now - h.t > 60_000) hits.set(key, { n: 1, t: now })
     else if (++h.n > perMinute) throw new HttpError(429, 'Too many requests')
@@ -114,11 +147,19 @@ export function createApp(deps: AppDeps) {
     const ix = indexerFor(Number(c.req.query('chainId')))
     return c.json({ events: ix.events(), status: ix.status() })
   })
+  // Resetting an indexer deletes the shared history of every workspace on that chain, so on live
+  // networks it is an operator action (FLOWLEDGER_ADMIN_ADDRESSES), never a workspace role, and is
+  // rate limited. The local dev chain stays open to any signed-in user.
   app.post('/indexer/resync', async (c) => {
     const s = requireSession(c)
     const { chainId } = await c.req.json()
     const ix = indexerFor(Number(chainId))
-    if (ix.cfg.key !== 'local' && !allWorkspaces(db).some((w) => roleOf(w, s.address) === 'owner')) throw new HttpError(403, 'Only workspace owners can resync a live indexer')
+    if (ix.cfg.key !== 'local') {
+      if (!admins.has(s.address.toLowerCase())) throw new HttpError(403, 'Only FlowLedger operators can resync a live indexer')
+      const last = lastResync.get(ix.chainId) ?? 0
+      if (Date.now() - last < RESYNC_COOLDOWN_MS) throw new HttpError(429, 'This indexer was resynced recently; try again later')
+      lastResync.set(ix.chainId, Date.now())
+    }
     ix.reset(`manual resync by ${s.address}`)
     return c.json({ ok: true })
   })
@@ -126,8 +167,13 @@ export function createApp(deps: AppDeps) {
   // ---------------------------------------------------------------- content-addressed metadata
   app.post('/blobs', async (c) => {
     rateLimit(c, 'blobs', 120)
-    const body = await c.req.json()
-    if (body?.content === undefined || typeof body.content !== 'object' || body.content === null) throw new HttpError(400, 'content must be a JSON object')
+    // Reject oversized bodies before parsing them.
+    const raw = await c.req.text()
+    if (raw.length > MAX_BLOB_BODY) throw new HttpError(413, 'Metadata too large (16 KB max)')
+    const body = JSON.parse(raw)
+    // Hash correctness is not enough: readers rely on the structure, so only known, valid kinds are stored.
+    const invalid = metadataError(body?.content)
+    if (invalid) throw new HttpError(400, invalid)
     const text = canonicalJson(body.content)
     if (text.length > 16_384) throw new HttpError(413, 'Metadata too large (16 KB max)')
     const hash = hashJson(body.content).toLowerCase()
@@ -135,14 +181,16 @@ export function createApp(deps: AppDeps) {
     return c.json({ hash })
   })
   app.get('/blobs', (c) => {
-    const hashes = (c.req.query('hashes') ?? '').split(',').map((h) => h.toLowerCase()).filter((h) => /^0x[0-9a-f]{64}$/.test(h)).slice(0, 200)
+    const all = (c.req.query('hashes') ?? '').split(',').map((h) => h.toLowerCase()).filter((h) => /^0x[0-9a-f]{64}$/.test(h))
+    const hashes = all.slice(0, MAX_BLOBS_PER_REQUEST)
     const blobs: Record<string, unknown> = {}
     const q = db.prepare('SELECT content FROM blobs WHERE hash = ?')
     for (const h of hashes) {
       const row = q.get(h) as { content: string } | undefined
       if (row) blobs[h] = JSON.parse(row.content)
     }
-    return c.json({ blobs })
+    // Never truncate silently: clients batch (src/lib/api.ts BLOB_BATCH) and can detect this.
+    return c.json({ blobs, truncated: all.length > hashes.length })
   })
 
   // ---------------------------------------------------------------- SIWE auth
@@ -156,7 +204,7 @@ export function createApp(deps: AppDeps) {
     if (typeof message !== 'string' || typeof signature !== 'string') throw new HttpError(400, 'message and signature required')
     try {
       const s = await verifySiwe(db, message, signature as Hex, { allowedDomains: deps.allowedDomains, host: c.req.header('host'), clients: deps.clients })
-      createSession(c, db, s)
+      createSession(c, db, s, isHttps(c))
       return c.json({ address: s.address, expiresAt: new Date(s.expiresAt * 1000).toISOString() })
     } catch (e) {
       throw new HttpError(401, (e as Error).message)

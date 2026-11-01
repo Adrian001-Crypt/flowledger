@@ -13,7 +13,7 @@ import { fmtExact, fromDateTimeLocal, localTimeZone, toDateTimeLocal } from '../
 import { ActionDialog } from '../components/ActionDialog'
 import { AddressInput, AmountInput, normalizeAddress, validateAddress } from '../components/forms'
 import { AddressChip, Amount, Badge, Button, Card, CardHeader, Field, Notice, PageHeader, SummaryRow } from '../components/ui'
-import { useActionGate, useBalances } from '../components/wallet'
+import { balanceError, useActionGate, useBalances } from '../components/wallet'
 
 export function CreateSchedule() {
   const { dataset, deployment, publicClient } = useApp()
@@ -38,14 +38,14 @@ export function CreateSchedule() {
     let amount: bigint | null = null
     try {
       amount = parseUsdc(amountStr)
-      e.amount = balances.data && amount > balances.data.spendable ? `Insufficient balance: at most ${formatUsdc(balances.data.spendable)}${balances.data.gasFromUsdc ? ' (a little USDC is kept back for gas)' : ''}` : null
+      e.amount = balanceError(balances, amount, 'scheduled')
     } catch (err) {
       e.amount = err instanceof AmountError ? err.message : 'Invalid'
     }
     e.when = !releaseAt ? 'Pick a date and time' : releaseAt <= now + 60 ? 'Must be in the future (relative to chain time)' : releaseAt > now + SCHEDULE_MAX_HORIZON_SECONDS ? 'At most 5 years ahead' : null
     e.title = title.trim() ? null : 'Add a short description'
     return { e, amount }
-  }, [payee, address, amountStr, balances.data, releaseAt, now, title])
+  }, [payee, address, amountStr, balances, releaseAt, now, title])
   const valid = Object.values(v.e).every((x) => !x)
   const err = (k: string) => (touched ? v.e[k] : null)
 
@@ -72,7 +72,7 @@ export function CreateSchedule() {
         <Card className="xl:col-span-2">
           <CardHeader title="Payment" />
           <div className="grid gap-4 p-5 sm:grid-cols-2">
-            <div className="sm:col-span-2"><Field label="What is this payment for?" htmlFor="stitle" error={err('title')}><input id="stitle" className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Icon set contract · Nov" aria-invalid={!!err('title')} /></Field></div>
+            <div className="sm:col-span-2"><Field label="What is this payment for?" htmlFor="stitle" error={err('title')}><input id="stitle" className="input" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Icon set contract · Nov" aria-invalid={!!err('title')} /></Field></div>
             <Field label="Payee" htmlFor="spayee" error={err('payee')}><AddressInput id="spayee" value={payee} onChange={setPayee} error={err('payee')} /></Field>
             <Field label="Amount" htmlFor="samount" error={err('amount')} hint={balances.data ? `Balance ${formatUsdc(balances.data.usdc)}` : undefined}><AmountInput id="samount" value={amountStr} onChange={setAmountStr} error={err('amount')} /></Field>
             <Field label={`Release time (${localTimeZone})`} htmlFor="swhen" error={err('when')} hint={releaseAt ? fmtExact(releaseAt) : undefined}><input id="swhen" type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} aria-invalid={!!err('when')} /></Field>
@@ -109,7 +109,7 @@ export function CreateSchedule() {
           const amount = v.amount
           return [
             { label: `Approve ${formatUsdc(amount)} for FlowSchedule`, needed: async () => (await publicClient!.readContract({ address: deployment.usdc, abi: erc20Abi, functionName: 'allowance', args: [address, deployment.contracts.FlowSchedule] })) < amount, call: { address: deployment.usdc, abi: erc20Abi, functionName: 'approve', args: [deployment.contracts.FlowSchedule, amount] } },
-            { label: 'Deposit & schedule', call: { address: deployment.contracts.FlowSchedule, abi: flowScheduleAbi, functionName: 'schedule', args: [normalizeAddress(payee), amount, BigInt(releaseAt), memo.hash] } },
+            { label: 'Deposit & schedule', spendsUsdc: amount, call: { address: deployment.contracts.FlowSchedule, abi: flowScheduleAbi, functionName: 'schedule', args: [normalizeAddress(payee), amount, BigInt(releaseAt), memo.hash] } },
           ]
         }}
         onSuccess={() => { setTimeout(() => nav('/schedules'), 1200) }}

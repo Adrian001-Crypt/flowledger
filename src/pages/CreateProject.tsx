@@ -112,8 +112,8 @@ export function CreateProject() {
           <Card>
             <CardHeader title="Project" subtitle="Name and description are stored off-chain; only their hash goes on-chain." />
             <div className="grid gap-4 p-5 sm:grid-cols-2">
-              <div className="sm:col-span-2"><Field label="Project name" htmlFor="pname" error={err('name')}><input id="pname" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Helio Brand System" aria-invalid={!!err('name')} /></Field></div>
-              <div className="sm:col-span-2"><Field label="Description" htmlFor="pdesc" hint="Do not include confidential details — anyone with the hash and service access can read it."><textarea id="pdesc" className="input min-h-20" value={description} onChange={(e) => setDescription(e.target.value)} /></Field></div>
+              <div className="sm:col-span-2"><Field label="Project name" htmlFor="pname" error={err('name')}><input id="pname" className="input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Helio Brand System" aria-invalid={!!err('name')} /></Field></div>
+              <div className="sm:col-span-2"><Field label="Description" htmlFor="pdesc" hint="Do not include confidential details — anyone with the hash and service access can read it."><textarea id="pdesc" className="input min-h-20" maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} /></Field></div>
               <Field label="Payee (receives milestone payments)" htmlFor="payee" error={err('payee')}><AddressInput id="payee" value={payee} onChange={setPayee} error={err('payee')} /></Field>
               <Field label="Review period (days)" htmlFor="review" error={err('review')} hint="After a delivery, you have this long to approve or request changes. If you do neither, the payee may release the milestone."><input id="review" className="input num" inputMode="numeric" value={reviewDays} onChange={(e) => setReviewDays(e.target.value.replace(/\D/g, ''))} aria-invalid={!!err('review')} /></Field>
             </div>
@@ -124,7 +124,7 @@ export function CreateProject() {
               {rows.map((r, i) => (
                 <div key={i} className="grid gap-3 px-5 py-4 sm:grid-cols-[2rem_1fr_10rem_13rem_2rem] sm:items-start">
                   <span className="num pt-2 text-xs font-semibold text-ink-400">M{i + 1}</span>
-                  <Field label="Title" htmlFor={`t${i}`} error={err(`t${i}`)}><input id={`t${i}`} className="input" value={r.title} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} aria-invalid={!!err(`t${i}`)} /></Field>
+                  <Field label="Title" htmlFor={`t${i}`} error={err(`t${i}`)}><input id={`t${i}`} className="input" maxLength={120} value={r.title} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} aria-invalid={!!err(`t${i}`)} /></Field>
                   <Field label="Amount" htmlFor={`a${i}`} error={err(`a${i}`)}><AmountInput id={`a${i}`} value={r.amount} onChange={(v) => setRows(rows.map((x, j) => (j === i ? { ...x, amount: v } : x)))} error={err(`a${i}`)} /></Field>
                   <Field label="Due (local time)" htmlFor={`d${i}`} error={err(`d${i}`)}><input id={`d${i}`} type="datetime-local" className="input" value={r.due} onChange={(e) => { duesEdited.current = true; setRows(rows.map((x, j) => (j === i ? { ...x, due: e.target.value } : x))) }} aria-invalid={!!err(`d${i}`)} /></Field>
                   <button className="mt-6 rounded-md p-1.5 text-ink-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30" disabled={rows.length === 1} onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove milestone ${i + 1}`}><Trash2 className="size-4" /></button>

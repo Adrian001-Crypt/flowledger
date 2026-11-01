@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AmountError, formatUsdc, nativeToUsdcUnits, parsePercentToBps, parseUsdc, previewSplit } from '../amounts'
-import { ARC_GAS_RESERVE_USDC, arcMainnet, arcTestnet, localAnvil, spendableUsdc } from '../chains'
+import { ARC_GAS_RESERVE_USDC, arcMainnet, arcTestnet, gasReserveUsdc, localAnvil, spendableUsdc } from '../chains'
 
 describe('parseUsdc', () => {
   it('parses to 6-decimal integer units without floats', () => {
@@ -63,5 +63,16 @@ describe('spendableUsdc', () => {
   })
   it('does not reserve anything on the local chain', () => {
     expect(spendableUsdc(10_000_000n, localAnvil.id)).toBe(10_000_000n)
+  })
+})
+
+describe('gasReserveUsdc', () => {
+  it('never drops below the 0.05 USDC floor', () => {
+    expect(gasReserveUsdc(null)).toBe(ARC_GAS_RESERVE_USDC)
+    expect(gasReserveUsdc(20_000_000_000n)).toBe(ARC_GAS_RESERVE_USDC) // 1.2M gas × 20 gwei × 1.5 = 0.036 USDC
+  })
+  it('grows with the fee: 100 gwei reserves 1.2M gas × 1.5 = 0.18 USDC', () => {
+    expect(gasReserveUsdc(100_000_000_000n)).toBe(180_000n)
+    expect(spendableUsdc(1_000_000n, arcMainnet.id, 100_000_000_000n)).toBe(820_000n)
   })
 })

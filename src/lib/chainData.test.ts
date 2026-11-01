@@ -1,0 +1,47 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { PublicClient } from 'viem'
+import type { ReadyDeployment } from '../shared/deployments'
+import { hashJson } from '../shared/hash'
+
+const good = { kind: 'flowledger.project/v1', name: 'Good project', description: '', milestones: [{ title: 'Kickoff' }] }
+const malformed = { kind: 'flowledger.project/v1', name: 'Malformed public project', description: 'No milestones array' }
+const badMemo = { kind: 'flowledger.memo/v1', title: 'x', projectId: 'not-a-number' }
+const blobs = Object.fromEntries([good, malformed, badMemo].map((b) => [hashJson(b).toLowerCase(), b]))
+
+vi.mock('./api', () => ({
+  api: {
+    getBlobsAll: async () => blobs,
+    events: async () => ({ events: [], status: { trackedAddresses: [], cursor: 10 } }),
+  },
+}))
+const { loadChainDataset } = await import('./chainData')
+
+const A = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8'
+const B = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
+const project = (metadataHash: string) => ({ payer: A, payee: B, status: 1, reviewPeriod: 86_400n, createdAt: 1n, total: 1n, funded: 0n, released: 0n, refunded: 0n, settlementNonce: 0n, metadataHash, milestoneCount: 1 })
+const milestone = { amount: 1n, dueDate: 2n, submittedAt: 0n, status: 0, everSubmitted: false, rejections: 0, deliveryHash: `0x${'0'.repeat(64)}` }
+const projects = [project(hashJson(malformed)), project(hashJson(good))]
+
+const client = {
+  getBlock: async () => ({ number: 10n, timestamp: 100n }),
+  readContract: async ({ functionName, args }: { functionName: string; args?: [bigint] }) => {
+    if (functionName === 'projectCount') return 2n
+    if (functionName === 'paymentCount') return 1n
+    if (functionName === 'getProject') return projects[Number(args![0]) - 1]
+    if (functionName === 'getMilestones') return [milestone]
+    if (functionName === 'getPayment') return { payer: A, payee: B, amount: 1n, releaseAt: 5n, createdAt: 1n, status: 0, memoHash: hashJson(badMemo) }
+    throw new Error(functionName)
+  },
+} as unknown as PublicClient
+const dep = { chainId: 31337, usdc: A, contracts: { FlowEscrow: A, FlowSplitter: A, FlowSchedule: A }, deployBlock: 1 } as unknown as ReadyDeployment
+
+describe('loadChainDataset with hostile metadata', () => {
+  it('keeps loading when one project references a malformed blob', async () => {
+    const { dataset } = await loadChainDataset(client, dep, { useIndexer: true, tracked: [] })
+    expect(dataset.projects).toHaveLength(2)
+    expect(dataset.projects[0]).toMatchObject({ name: null, metadataVerified: false })
+    expect(dataset.projects[0].milestones[0].title).toBe('Milestone 1')
+    expect(dataset.projects[1]).toMatchObject({ name: 'Good project', metadataVerified: true })
+    expect(dataset.payments[0]).toMatchObject({ title: null, projectId: null })
+  })
+})

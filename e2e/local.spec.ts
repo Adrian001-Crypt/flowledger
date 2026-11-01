@@ -59,3 +59,26 @@ test('UI drives create → fund → deliver → approve on the local chain', asy
   await confirm(page, 'Approve & release')
   await expect(page.getByText('Released to payee', { exact: true }).first().locator('..')).toContainText('100.00', { timeout: 15_000 })
 })
+
+test('an unconfirmed transaction blocks new sends until it is resolved', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('flowledger.mode', 'local'))
+  await page.goto('/projects/new')
+  await connectAs(page, /Client \(Helio Labs\)/)
+  // A hash this browser "sent" earlier that the chain has never seen (as after a dropped transaction).
+  await page.evaluate(() =>
+    localStorage.setItem('flowledger.pendingTxs', JSON.stringify([{ hash: `0x${'ab'.repeat(32)}`, chainId: 31337, account: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', to: '0x0000000000000000000000000000000000000001', functionName: 'split', label: 'Split 50.00 USDC to 2 recipients', action: 'New split', createdAt: Date.now() }])),
+  )
+  await page.reload()
+  await expect(page.getByText('A transaction has not confirmed yet').first()).toBeVisible()
+
+  await page.getByLabel('Project name').fill(`Blocked ${Date.now()}`)
+  await page.getByLabel('Payee (receives milestone payments)').fill(STUDIO)
+  for (const [i, v] of ['10', '20', '30'].entries()) await page.locator(`#a${i}`).fill(v)
+  await page.getByRole('button', { name: 'Review & create' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('button', { name: 'Create project' })).toBeDisabled()
+
+  await dialog.getByRole('button', { name: 'Check status' }).click()
+  await dialog.getByRole('button', { name: 'Dismiss, it did not go through' }).click()
+  await expect(dialog.getByRole('button', { name: 'Create project' })).toBeEnabled()
+})

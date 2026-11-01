@@ -38,7 +38,7 @@ Cancelled ◄──(all milestones   Active ──settle (both, EIP-712)──�
 | 未交付 | 过 `dueDate + 7 天` 后 payer 可 `reclaimOverdue`，退回"剩余里程碑不需要的托管额" |
 | 拒绝验收 | payer 在审核期内 `rejectDelivery` → 回到 Pending，`everSubmitted` 保持 true，payer 不能再单方面收回；payee 可重新提交 |
 | 审核超时 | payer 在审核期内不作为 → payee 可 `releaseAfterReview` |
-| 协商退款/部分结算 | `settle`：一方签名 + 另一方执行；`payeeAmount + payerAmount == 当前托管额`；nonce + deadline；`bumpSettlementNonce` 撤销 |
+| 协商退款/部分结算 | `settle`：一方签名 + 另一方执行；`payeeAmount + payerAmount == 当前托管额`；nonce + deadline；任何注资、交付、请求修改、释放、收回都会递增 nonce，使已签 offer 永久失效；`bumpSettlementNonce` 手动撤销 |
 | 允许取消的状态 | 项目：仅 Draft（未注资）。里程碑：仅未交付且逾期（reclaim）或通过结算 |
 | 防重复释放 | 释放前要求 `Submitted`，释放后变为 `Released`（终态） |
 | 防超额退款 | 退款 = `max(0, 托管额 − 未支付里程碑总额)`；不变量：托管额 ≤ 未支付总额、≥ 已提交总额 |

@@ -12,7 +12,7 @@ import { useApp, useLabeler } from '../lib/app'
 import { ActionDialog } from '../components/ActionDialog'
 import { AddressInput, AmountInput, normalizeAddress, validateAddress } from '../components/forms'
 import { AddressChip, Amount, Badge, Button, Card, CardHeader, Field, Notice, PageHeader, SummaryRow } from '../components/ui'
-import { useActionGate, useBalances } from '../components/wallet'
+import { balanceError, useActionGate, useBalances } from '../components/wallet'
 import { useRole } from './common'
 
 interface Row {
@@ -64,10 +64,10 @@ export function CreateSplit() {
     })
     const bpsSum = bps.reduce((a, b) => a + b, 0)
     let amount: bigint | null = null
-    let amountErr: string | null = null
+    let amountErr: string | null
     try {
       amount = parseUsdc(amountStr)
-      if (balances.data && amount > balances.data.spendable) amountErr = `Insufficient balance: at most ${formatUsdc(balances.data.spendable)} can be sent${balances.data.gasFromUsdc ? ' (a little USDC is kept back for gas)' : ''}`
+      amountErr = balanceError(balances, amount, 'distributed')
     } catch (e) {
       amountErr = e instanceof AmountError ? e.message : 'Invalid amount'
     }
@@ -82,7 +82,7 @@ export function CreateSplit() {
     }
     const remainder = shares && amount ? shares[0] - (amount * BigInt(bps[0])) / 10_000n : 0n
     return { errs, bps, bpsSum, amount, amountErr, shares, shareErr, remainder }
-  }, [rows, amountStr, balances.data])
+  }, [rows, amountStr, balances])
 
   const valid = Object.values(analysis.errs).every((e) => !e) && analysis.bpsSum === TOTAL_BPS && !analysis.amountErr && analysis.shares && rows.length >= 1 && rows.length <= 25
   const err = (k: string) => (touched ? analysis.errs[k] : null)
@@ -165,7 +165,7 @@ export function CreateSplit() {
             <CardHeader title="Amount & preview" />
             <div className="space-y-4 p-5">
               <Field label="Total to distribute" htmlFor="samt" error={touched ? analysis.amountErr : null} hint={balances.data ? `Wallet balance ${formatUsdc(balances.data.usdc)}` : undefined}><AmountInput id="samt" value={amountStr} onChange={setAmountStr} error={touched ? analysis.amountErr : null} /></Field>
-              <Field label="Memo (off-chain)" htmlFor="stitle"><input id="stitle" className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Helio M2 · partner split" /></Field>
+              <Field label="Memo (off-chain)" htmlFor="stitle"><input id="stitle" className="input" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Helio M2 · partner split" /></Field>
               {analysis.shareErr && <Notice tone="error">{analysis.shareErr}</Notice>}
               {analysis.shares && analysis.amount && (
                 <div className="rounded-lg bg-ink-50 p-3 text-xs">
@@ -197,7 +197,7 @@ export function CreateSplit() {
           const amount = analysis.amount
           return [
             { label: `Approve ${formatUsdc(amount)} for FlowSplitter`, needed: async () => (await publicClient!.readContract({ address: deployment.usdc, abi: erc20Abi, functionName: 'allowance', args: [address, deployment.contracts.FlowSplitter] })) < amount, call: { address: deployment.usdc, abi: erc20Abi, functionName: 'approve', args: [deployment.contracts.FlowSplitter, amount] } },
-            { label: `Split ${formatUsdc(amount)} to ${rows.length} recipients`, call: { address: deployment.contracts.FlowSplitter, abi: flowSplitterAbi, functionName: 'split', args: [rows.map((r) => normalizeAddress(r.address)) as Address[], analysis.bps, amount, memo.hash] } },
+            { label: `Split ${formatUsdc(amount)} to ${rows.length} recipients`, spendsUsdc: amount, call: { address: deployment.contracts.FlowSplitter, abi: flowSplitterAbi, functionName: 'split', args: [rows.map((r) => normalizeAddress(r.address)) as Address[], analysis.bps, amount, memo.hash] } },
           ]
         }}
         onSuccess={() => { setTimeout(() => nav('/splits'), 1200) }}

@@ -41,6 +41,9 @@ export interface Health {
   indexers: IndexerStatus[]
 }
 
+/** Must not exceed the server's per-request limit (server/app.ts). 100 hashes keep the URL under ~7 KB. */
+export const BLOB_BATCH = 100
+
 export const api = {
   health: () => req<Health>('/health'),
   indexerStatus: (chainId: number) => req<IndexerStatus>(`/indexer/status?chainId=${chainId}`),
@@ -49,6 +52,12 @@ export const api = {
   putBlob: (content: unknown) => req<{ hash: Hex }>('/blobs', { method: 'POST', body: JSON.stringify({ content }) }),
   getBlobs: (hashes: string[]) =>
     hashes.length ? req<{ blobs: Record<string, unknown> }>(`/blobs?hashes=${hashes.join(',')}`) : Promise.resolve({ blobs: {} }),
+  /** Fetches any number of blobs in batches (the service answers at most BLOB_BATCH per request). */
+  getBlobsAll: async (hashes: string[]) => {
+    const out: Record<string, unknown> = {}
+    for (let i = 0; i < hashes.length; i += BLOB_BATCH) Object.assign(out, (await api.getBlobs(hashes.slice(i, i + BLOB_BATCH))).blobs)
+    return out
+  },
   nonce: () => req<{ nonce: string }>('/auth/nonce'),
   verify: (message: string, signature: Hex) => req<{ address: Address; expiresAt: string }>('/auth/verify', { method: 'POST', body: JSON.stringify({ message, signature }) }),
   me: () => req<{ address: Address; chainId: number; expiresAt: string }>('/auth/me'),

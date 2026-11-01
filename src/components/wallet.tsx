@@ -22,14 +22,29 @@ export function useBalances() {
     enabled: !!address && !!deployment && !!publicClient,
     refetchInterval: 8_000,
     queryFn: async () => {
-      const [usdc, native] = await Promise.all([
+      const gasFromUsdc = isArcChain(deployment!.chainId)
+      const [usdc, native, fees] = await Promise.all([
         publicClient!.readContract({ address: deployment!.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [address!] }),
         publicClient!.getBalance({ address: address! }),
+        gasFromUsdc ? publicClient!.estimateFeesPerGas() : null,
       ])
       // On Arc the ERC-20 and native balances are one USDC balance, and gas comes out of it.
-      return { usdc, native, spendable: spendableUsdc(usdc, deployment!.chainId), gasFromUsdc: isArcChain(deployment!.chainId) }
+      return { usdc, native, spendable: spendableUsdc(usdc, deployment!.chainId, fees?.maxFeePerGas), gasFromUsdc }
     },
   })
+}
+
+/**
+ * Amount check against the spendable balance. Fails closed: while the balance is loading or could
+ * not be read, the amount is not accepted. (When no wallet is connected the query is disabled and
+ * the action gate blocks sending instead.)
+ */
+export function balanceError(balances: ReturnType<typeof useBalances>, amount: bigint, verb = 'sent'): string | null {
+  if (balances.isError) return 'Could not read your USDC balance. Check the connection; the amount cannot be checked until it loads.'
+  if (balances.isLoading) return 'Reading your USDC balance…'
+  const b = balances.data
+  if (!b || amount <= b.spendable) return null
+  return `Insufficient balance: at most ${formatUsdc(b.spendable)} can be ${verb}${b.gasFromUsdc ? ` (${formatUsdc(b.usdc - b.spendable)} is kept back for gas at the current fee)` : ''}`
 }
 
 /** Gate for any on-chain action: correct mode, deployment, wallet and network. */

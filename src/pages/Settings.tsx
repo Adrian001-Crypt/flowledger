@@ -198,7 +198,6 @@ function AddressEditor() {
 
 function NetworkTab() {
   const { mode, deployment, indexer, session, health } = useApp()
-  const role = useRole()
   const [msg, setMsg] = useState<string | null>(null)
   const net = LIVE_NETWORK === 'arc-testnet' ? arcTestnet : arcMainnet
   return (
@@ -250,7 +249,7 @@ function NetworkTab() {
                 <div><dt className="text-ink-400">Last sync</dt><dd className="font-medium">{indexer.lastSyncAt ? new Date(indexer.lastSyncAt).toLocaleTimeString() : '—'}</dd></div>
               </dl>
               {indexer.lastError && <Notice tone="warn">{indexer.lastError}</Notice>}
-              <Button size="sm" disabled={!session || (mode === 'live' && !can(role, 'indexer.resync'))} onClick={async () => { setMsg(null); try { await api.resync(deployment.chainId); setMsg('Resync started from the deploy block.') } catch (e) { setMsg((e as Error).message) } }}>Resync from deploy block</Button>
+              <Button size="sm" disabled={!session} title={mode === 'live' ? 'Live indexers can only be reset by FlowLedger operators' : undefined} onClick={async () => { setMsg(null); try { await api.resync(deployment.chainId); setMsg('Resync started from the deploy block.') } catch (e) { setMsg((e as Error).message) } }}>Resync from deploy block</Button>
               {msg && <p className="text-xs text-ink-500">{msg}</p>}
             </div>
           )}
