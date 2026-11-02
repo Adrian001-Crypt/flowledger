@@ -55,7 +55,11 @@ export function PendingTxPanel({ compact = false }: { compact?: boolean }) {
                   <div className="text-sm font-medium text-ink-800">{tx.label}</div>
                   <div className="text-xs text-ink-500">{tx.action}{tx.createdAt ? ` · started ${new Date(tx.createdAt).toLocaleString()}` : ''}</div>
                 </div>
-                {tx.hash && (
+                {tx.replacedBy ? (
+                  <div className="flex items-center gap-2 text-xs text-ink-500">
+                    Replacement <TxLink hash={tx.replacedBy} chainId={tx.chainId} />
+                  </div>
+                ) : tx.hash && (
                   <div className="flex items-center gap-2">
                     <TxLink hash={tx.hash} chainId={tx.chainId} />
                     <Button size="sm" onClick={() => check(tx)} loading={c?.state === 'checking'}>Check status</Button>
@@ -65,13 +69,23 @@ export function PendingTxPanel({ compact = false }: { compact?: boolean }) {
               {signingElsewhere && locked && <p className="mt-1 text-xs text-ink-600">Waiting for a wallet signature in a FlowLedger window. Finish or reject it there.</p>}
               {c?.state === 'pending' && <p className="mt-1 text-xs text-ink-600">The network has it and it is still waiting to be included. Check again shortly.</p>}
               {c?.state === 'error' && <p className="mt-1 text-xs text-rose-700">Could not check right now ({c.message}). It is still treated as pending; try again when the connection is back.</p>}
-              {(tx.unreadable || (!tx.hash && !signingElsewhere) || c?.state === 'not-found') && (
+              {tx.replacedBy && (
+                <div className="mt-1 space-y-1 text-xs text-ink-600">
+                  <p>
+                    Your wallet replaced this transaction with a different one, and the replacement was mined. FlowLedger cannot tell
+                    whether it made the same payment. Open the replacement in the explorer and compare it with this step before sending
+                    anything again. Stopping the block does not mark the step as done.
+                  </p>
+                  <Button size="sm" variant="ghost" onClick={() => removePending(tx.id)}>Stop blocking: I reviewed the replacement</Button>
+                </div>
+              )}
+              {!tx.replacedBy && (tx.unreadable || (!tx.hash && !signingElsewhere) || c?.state === 'not-found') && (
                 <div className="mt-1 space-y-1 text-xs text-ink-600">
                   <p>
                     {tx.unreadable
                       ? 'This saved record is damaged, so FlowLedger cannot tell which transaction it was.'
                       : !tx.hash
-                        ? 'No transaction hash was recorded: the page closed or the connection dropped while your wallet was sending.'
+                        ? 'No transaction hash was recorded: the page closed, the connection dropped, or the wallet returned an error while sending.'
                         : 'The node answered that it has no record of this hash. That does not prove it was never sent or that it will not confirm.'}{' '}
                     Check your wallet’s activity and the explorer first. Stopping the block only lets FlowLedger send again; it does not cancel anything.
                   </p>

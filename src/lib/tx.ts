@@ -3,7 +3,7 @@ import { type Abi, type Address, type Hash, type PublicClient, type ReplacementR
 import { getWalletClient } from 'wagmi/actions'
 import { formatUsdc, NATIVE_TO_ERC20_FACTOR, nativeToUsdcUnits } from '../shared/amounts'
 import { ARC_MIN_MAX_FEE_PER_GAS, isArcChain } from '../shared/chains'
-import { describeTxError, type TxErrorKind } from './errors'
+import { describeTxError, isUserRejection, type TxErrorKind } from './errors'
 import { newPendingId, pendingFor, readPending, removePending, savePending, storageWorks, withSendLock, type PendingTx } from './pendingTx'
 import { wagmiConfig, type AppChainId } from './wagmi'
 
@@ -39,15 +39,24 @@ const RECEIPT_TIMEOUT_MS = 120_000
 export const UNCONFIRMED_MESSAGE =
   'The transaction was sent, but no confirmation has arrived yet. It may still confirm, so FlowLedger will not send it again. Check its status, or look it up in the explorer.'
 export const NO_HASH_MESSAGE =
-  'The connection failed while your wallet was sending, and no transaction hash came back, so FlowLedger cannot tell whether it was sent. Check your wallet’s activity. Nothing else is sent from this wallet until you dismiss it.'
+  'Your wallet returned an error instead of a transaction hash, so FlowLedger cannot tell whether it was sent (a dropped connection can happen after the broadcast). Check your wallet’s activity. Nothing else is sent from this wallet until you dismiss it.'
+export const REPLACED_MESSAGE =
+  'Your wallet replaced this transaction with a different one, and the replacement was mined. FlowLedger cannot tell whether it made the same payment, so this step is not counted as done or as failed. Open the replacement in the explorer; nothing else is sent from this wallet until you dismiss it.'
 export const FLOW_CHANGED_MESSAGE =
   'The connected wallet or network changed since this action started. Close this dialog and start again, so the remaining steps are reviewed for the wallet that will sign them.'
 export const STORAGE_MESSAGE =
   'This browser is not letting FlowLedger save pending transactions (site storage is blocked or full), so a lost confirmation could not be recovered. Allow site storage and try again.'
-const MEMORY_ONLY_NOTICE = 'This transaction could not be saved in browser storage. Do not reload or close this page until it confirms; otherwise the duplicate-payment protection is lost.'
+const MEMORY_ONLY_NOTICE =
+  'The transaction hash could not be saved in browser storage. Reloading still blocks new sends from this wallet, but FlowLedger would no longer know which hash to check, so keep this page open until it confirms.'
 
 /** The receipt shows the outcome: the step did not happen. */
 class StepFailed extends Error {}
+/** A different transaction took this one's place and was mined: the outcome needs the user's review. */
+class StepReplaced extends Error {
+  constructor(readonly hash: Hash) {
+    super(REPLACED_MESSAGE)
+  }
+}
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -57,7 +66,8 @@ interface FlowCtx {
   account: Address
   chainId: number
   hashes: Hash[]
-  unconfirmed?: { index: number; id: string; hash?: Hash }
+  /** `replaced`: another transaction was mined in its place; only a dismissal (after review) clears it. */
+  unconfirmed?: { index: number; entry: PendingTx; replaced?: true }
 }
 
 /**
@@ -73,7 +83,10 @@ interface FlowCtx {
  *   up that same hash and never sends anything itself.
  * - The flow is bound to the account and chain it started with; any later step or resume refuses to
  *   continue with a different wallet or network.
- * - A wallet replacement counts as success only when it is the same call at a different fee.
+ * - Once the wallet has been called, only an explicit rejection proves nothing was sent; any other
+ *   error keeps the intent. If the intent cannot be saved, the wallet is never called.
+ * - A wallet replacement counts as success only when it is the same call at a different fee; an
+ *   empty cancel counts as not done; any other replacement waits for the user to review it.
  */
 export function useTxFlow(client: PublicClient | null, chainId: number | undefined, actionTitle = 'FlowLedger action') {
   const [state, setState] = useState<TxFlowState>(idle)
@@ -85,24 +98,44 @@ export function useTxFlow(client: PublicClient | null, chainId: number | undefin
     [],
   )
 
-  /** Wait for a receipt; clears the pending record once the outcome is known. Returns the hash that was mined. */
+  /**
+   * Wait for a receipt of `entry.hash`. Clears the pending record once the outcome is known and returns
+   * the hash that was mined; a replacement whose effect is unclear keeps it (StepReplaced).
+   */
   const confirm = useCallback(
-    async (hash: Hash, id: string): Promise<Hash> => {
+    async (entry: PendingTx & { hash: Hash }): Promise<Hash> => {
       let replaced: ReplacementReturnType | null = null
-      const receipt = await client!.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS, onReplaced: (r) => (replaced = r) })
-      removePending(id)
+      const receipt = await client!.waitForTransactionReceipt({ hash: entry.hash, timeout: RECEIPT_TIMEOUT_MS, onReplaced: (r) => (replaced = r) })
       const r = replaced as ReplacementReturnType | null
       if (r && r.reason !== 'repriced') {
+        const emptyCancel = r.reason === 'cancelled' && (r.transaction.input ?? '0x') === '0x'
+        if (receipt.status === 'success' && !emptyCancel) {
+          // Different calldata can still pay (e.g. the same split with another reference), so this is
+          // neither done nor failed until the user has looked at the replacement.
+          savePending({ ...entry, replacedBy: r.transaction.hash })
+          throw new StepReplaced(r.transaction.hash)
+        }
+        removePending(entry.id)
         throw new StepFailed(
-          r.reason === 'cancelled'
-            ? 'Your wallet cancelled this transaction (replaced it with an empty one). This step did not happen.'
-            : 'Your wallet replaced this transaction with a different one. This step did not happen; check your wallet activity before trying again.',
+          emptyCancel
+            ? 'Your wallet cancelled this transaction (replaced it with an empty transfer to yourself). This step did not happen.'
+            : 'Your wallet replaced this transaction with a different one, and the replacement reverted. Nothing changed in this step.',
         )
       }
+      removePending(entry.id)
       if (receipt.status !== 'success') throw new StepFailed('Transaction reverted on-chain. No funds moved in this step.')
-      return r ? r.transaction.hash : hash
+      return r ? r.transaction.hash : entry.hash
     },
     [client],
+  )
+
+  const holdUnconfirmed = useCallback(
+    (c: FlowCtx, u: NonNullable<FlowCtx['unconfirmed']>, message: string, hash?: Hash) => {
+      c.unconfirmed = u
+      mark(u.index, { state: 'unconfirmed', ...(hash ? { hash } : {}) })
+      setState((s) => ({ ...s, phase: 'unconfirmed', error: { kind: 'timeout', message } }))
+    },
+    [mark],
   )
 
   const finish = useCallback(async (c: FlowCtx) => {
@@ -128,7 +161,7 @@ export function useTxFlow(client: PublicClient | null, chainId: number | undefin
   const execute = useCallback(
     async (startAt: number) => {
       const c = ctx.current!
-      let inFlight: { index: number; id: string; hash?: Hash } | null = null
+      let inFlight: { index: number; entry: PendingTx } | null = null
       try {
         for (let i = startAt; i < c.steps.length; i++) {
           const step = c.steps[i]
@@ -160,43 +193,46 @@ export function useTxFlow(client: PublicClient | null, chainId: number | undefin
           }
 
           const entry: PendingTx = { id: newPendingId(), chainId: c.chainId, account: c.account, to: step.call.address, functionName: step.call.functionName, label: step.label, action: actionTitle, createdAt: Date.now() }
-          if (!savePending(entry)) setState((s) => ({ ...s, notice: MEMORY_ONLY_NOTICE }))
-          inFlight = { index: i, id: entry.id }
+          // Nothing has been sent yet: if the intent cannot be stored where other tabs and a reload see
+          // it, stop here rather than rely on this page's memory.
+          if (!savePending(entry)) {
+            removePending(entry.id)
+            throw new Error(STORAGE_MESSAGE)
+          }
+          inFlight = { index: i, entry }
           let hash: Hash
           try {
             hash = await wallet.writeContract({ ...(request as object), ...fees } as never)
           } catch (e) {
-            // A rejection or a wallet-side check means nothing was sent. A dropped connection may have
-            // happened after the broadcast, so that intent stays until the user checks their wallet.
-            const kind = describeTxError(e).kind
-            if (kind !== 'network' && kind !== 'timeout') {
+            // Only an explicit rejection proves nothing went out. Any other error (disconnect, internal
+            // RPC error, an unrecognised wallet error) may come after the broadcast, so the intent stays.
+            if (isUserRejection(e)) {
               removePending(entry.id)
               inFlight = null
             }
             throw e
           }
-          inFlight.hash = hash
-          if (!savePending({ ...entry, hash })) setState((s) => ({ ...s, notice: MEMORY_ONLY_NOTICE }))
+          const sent = { ...entry, hash }
+          inFlight.entry = sent
+          // If this write fails, the stored intent (without hash) still blocks; memory keeps the hash.
+          if (!savePending(sent)) setState((s) => ({ ...s, notice: MEMORY_ONLY_NOTICE }))
           mark(i, { state: 'confirming', hash })
-          const mined = await confirm(hash, entry.id)
+          const mined = await confirm(sent)
           inFlight = null
           c.hashes.push(mined)
           mark(i, { state: 'done', hash: mined })
         }
         await finish(c)
       } catch (err) {
+        if (inFlight && err instanceof StepReplaced) return holdUnconfirmed(c, { ...inFlight, replaced: true }, err.message, err.hash)
         if (inFlight && !(err instanceof StepFailed)) {
           // Possibly sent but not confirmed (timeout, RPC error, lost connection): unknown, not failed.
-          c.unconfirmed = inFlight
-          mark(inFlight.index, { state: 'unconfirmed' })
-          const message = inFlight.hash ? UNCONFIRMED_MESSAGE : NO_HASH_MESSAGE
-          setState((s) => ({ ...s, phase: 'unconfirmed', error: { kind: 'timeout', message } }))
-          return
+          return holdUnconfirmed(c, inFlight, inFlight.entry.hash ? UNCONFIRMED_MESSAGE : NO_HASH_MESSAGE)
         }
         fail(err)
       }
     },
-    [client, confirm, mark, actionTitle, finish, fail],
+    [client, confirm, mark, actionTitle, finish, fail, holdUnconfirmed],
   )
 
   const run = useCallback(
@@ -234,18 +270,22 @@ export function useTxFlow(client: PublicClient | null, chainId: number | undefin
     if (running.current || !c?.unconfirmed || !client) return
     running.current = true
     const u = c.unconfirmed
+    const hash = u.entry.hash
     try {
-      if (!u.hash) {
-        // No hash to look up. It stays blocking until the user dismisses it after checking the wallet.
-        if (readPending().some((t) => t.id === u.id)) return
+      if (!hash || u.replaced) {
+        // Nothing FlowLedger can look up settles it. It blocks until the user dismisses it after checking.
+        if (readPending().some((t) => t.id === u.entry.id)) return
         c.unconfirmed = undefined
         mark(u.index, { state: 'failed' })
-        setState((s) => ({ ...s, phase: 'error', error: { kind: 'unknown', message: 'You dismissed this step as not sent. Nothing was confirmed for it; you can retry.' } }))
+        const message = u.replaced
+          ? 'You dismissed this step after reviewing the replacement. It is not counted as done; retry only if the replacement did not make this payment.'
+          : 'You dismissed this step as not sent. Nothing was confirmed for it; you can retry.'
+        setState((s) => ({ ...s, phase: 'error', error: { kind: 'unknown', message } }))
         return
       }
       setState((s) => ({ ...s, phase: 'running', error: null }))
       mark(u.index, { state: 'confirming' })
-      const mined = await confirm(u.hash, u.id)
+      const mined = await confirm({ ...u.entry, hash })
       c.unconfirmed = undefined
       c.hashes.push(mined)
       mark(u.index, { state: 'done', hash: mined })
@@ -256,14 +296,15 @@ export function useTxFlow(client: PublicClient | null, chainId: number | undefin
         c.unconfirmed = undefined
         mark(u.index, { state: 'failed' })
         setState((s) => ({ ...s, phase: 'error', error: { kind: 'revert', message: err.message } }))
+      } else if (err instanceof StepReplaced) {
+        holdUnconfirmed(c, { ...u, replaced: true }, err.message, err.hash)
       } else {
-        mark(u.index, { state: 'unconfirmed' })
-        setState((s) => ({ ...s, phase: 'unconfirmed', error: { kind: 'timeout', message: UNCONFIRMED_MESSAGE } }))
+        holdUnconfirmed(c, u, UNCONFIRMED_MESSAGE)
       }
     } finally {
       running.current = false
     }
-  }, [client, confirm, mark, finish])
+  }, [client, confirm, mark, finish, holdUnconfirmed])
 
   const firstUnfinished = state.steps.findIndex((s) => s.state !== 'done' && s.state !== 'skipped')
   const reset = useCallback(() => {

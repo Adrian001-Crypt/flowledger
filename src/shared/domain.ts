@@ -113,6 +113,8 @@ export interface Coverage {
   trackedAddresses: Address[]
   fromBlock: number | null
   toBlock: number | null
+  /** Last block the indexer had processed; later blocks up to `toBlock` were read from RPC. Null without an indexer. */
+  indexedThrough: number | null
   headBlock: number | null
   fromTime: number | null
   toTime: number | null

@@ -117,8 +117,9 @@ export async function loadChainDataset(
   if (r && !r.status.lastError) {
     // The indexer covers deployBlock..cursor (same response, so consistent). Blocks it has not reached
     // yet are read from RPC up to the head the contract state was read at, so history and state agree.
+    // The tail uses the indexer's own (backfilled) address list, so token coverage stays one set.
     const cursor = BigInt(r.status.cursor)
-    const gap = cursor < head.number ? await readEventsDirect(client, dep, opts.tracked, head.number, cursor + 1n) : []
+    const gap = cursor < head.number ? await readEventsDirect(client, dep, r.status.trackedAddresses, head.number, cursor + 1n) : []
     events = sortEvents([...r.events.filter((e) => BigInt(e.blockNumber) <= head.number), ...gap])
     indexer = r.status
     historySource = 'indexer'
@@ -199,14 +200,17 @@ export async function loadChainDataset(
     contracts: [dep.contracts.FlowEscrow, dep.contracts.FlowSplitter, dep.contracts.FlowSchedule],
     trackedAddresses: tracked,
     fromBlock: dep.deployBlock,
-    toBlock: indexer ? indexer.cursor : Number(head.number),
+    toBlock: Number(head.number),
+    indexedThrough: indexer ? indexer.cursor : null,
     headBlock: Number(head.number),
     fromTime: events[0]?.timestamp ?? null,
     toTime: now,
     source: historySource,
     note:
       historySource === 'indexer'
-        ? 'Events from the FlowLedger indexer (deduplicated by chain, tx hash and log index).'
+        ? indexer!.cursor < Number(head.number)
+          ? `Events from the FlowLedger indexer through block ${indexer!.cursor}; blocks ${indexer!.cursor + 1}–${head.number} read from RPC in this browser.`
+          : 'Events from the FlowLedger indexer (deduplicated by chain, tx hash and log index).'
         : 'Events read directly from RPC in this browser (no indexer). Slower; not persisted.',
   }
 

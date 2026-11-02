@@ -24,12 +24,16 @@ export interface PendingTx {
   /** Title of the action it belongs to, e.g. "Fund escrow · Helio Brand System". */
   action: string
   createdAt: number
+  /** The wallet replaced `hash` with this different transaction, which was mined. Only the user can resolve it. */
+  replacedBy?: Hash
   /** The stored record could not be read; it blocks every account until dismissed. */
   unreadable?: true
 }
 
 const PREFIX = 'flowledger.pendingTx.'
 const LEGACY_KEY = 'flowledger.pendingTxs'
+/** Stands for a legacy array that could not be migrated; dismissing it also drops the legacy key. */
+const LEGACY_ID = 'legacy'
 const PROBE_KEY = 'flowledger.storageProbe'
 const EVENT = 'flowledger:pending-txs'
 
@@ -68,12 +72,15 @@ export function pendingStorageFailed() {
   return storageFailed
 }
 
+const isHash = (v: unknown): v is Hash => typeof v === 'string' && /^0x[0-9a-fA-F]{64}$/.test(v)
+
 function isPendingTx(v: unknown): v is PendingTx {
   const o = v as Record<string, unknown>
   return (
     !!o &&
     typeof o.id === 'string' &&
-    (o.hash === undefined || (typeof o.hash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(o.hash))) &&
+    (o.hash === undefined || isHash(o.hash)) &&
+    (o.replacedBy === undefined || isHash(o.replacedBy)) &&
     typeof o.chainId === 'number' &&
     typeof o.account === 'string' &&
     typeof o.label === 'string' &&
@@ -85,18 +92,29 @@ function unreadableEntry(id: string): PendingTx {
   return { id, chainId: 0, account: '0x0000000000000000000000000000000000000000', to: '0x0000000000000000000000000000000000000000', functionName: '', label: 'Unreadable pending-transaction record', action: 'Check your wallet activity before dismissing', createdAt: 0, unreadable: true }
 }
 
-/** Earlier versions kept one array under a single key; split it into per-entry keys once. */
+/**
+ * Earlier versions kept one array under a single key; split it into per-entry keys once. Anything that
+ * cannot be interpreted becomes an unreadable (blocking) entry, and the legacy key is only removed
+ * after every new key was written.
+ */
 function migrateLegacy(s: Storage) {
   const raw = s.getItem(LEGACY_KEY)
   if (raw === null) return
+  let list: unknown
   try {
-    const list = JSON.parse(raw)
-    for (const t of Array.isArray(list) ? list : []) {
-      if (t && typeof t.hash === 'string') s.setItem(PREFIX + t.hash.toLowerCase(), JSON.stringify({ ...t, id: t.hash.toLowerCase() }))
-    }
+    list = JSON.parse(raw)
   } catch {
-    s.setItem(PREFIX + 'legacy', '{')
+    list = undefined
   }
+  const writes: [string, string][] = []
+  if (!Array.isArray(list)) writes.push([LEGACY_ID, '{'])
+  else
+    list.forEach((t: unknown, i) => {
+      const hash = (t as { hash?: unknown } | null)?.hash
+      if (isHash(hash)) writes.push([hash.toLowerCase(), JSON.stringify({ ...(t as object), id: hash.toLowerCase() })])
+      else writes.push([`${LEGACY_ID}-${i}`, '{'])
+    })
+  for (const [id, v] of writes) s.setItem(PREFIX + id, v)
   s.removeItem(LEGACY_KEY)
 }
 
@@ -105,10 +123,16 @@ export function readPending(s: Storage | null = storage()): PendingTx[] {
   if (s) {
     try {
       migrateLegacy(s)
+    } catch {
+      storageFailed = true
+    }
+    try {
+      if (s.getItem(LEGACY_KEY) !== null) out.set(LEGACY_ID, unreadableEntry(LEGACY_ID)) // migration failed: still block
       for (let i = 0; i < s.length; i++) {
         const k = s.key(i)
         if (!k?.startsWith(PREFIX)) continue
         const id = k.slice(PREFIX.length)
+        if (unsaved.has(id)) continue // the in-memory copy is newer (its storage write failed)
         let v: unknown
         try {
           v = JSON.parse(s.getItem(k) ?? '')
@@ -148,15 +172,11 @@ export function removePending(id: string, s: Storage | null = storage()) {
   unsaved.delete(id)
   try {
     s?.removeItem(PREFIX + id)
+    if (id === LEGACY_ID) s?.removeItem(LEGACY_KEY)
   } catch {
     storageFailed = true
   }
   notify()
-}
-
-/** Remove the entry for a hash (it may have been recorded under a signing-intent id). */
-export function removePendingHash(hash: Hash, s: Storage | null = storage()) {
-  for (const t of readPending(s)) if (t.hash?.toLowerCase() === hash.toLowerCase()) removePending(t.id, s)
 }
 
 export function pendingFor(list: PendingTx[], chainId: number | undefined, account: Address | undefined): PendingTx[] {

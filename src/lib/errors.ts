@@ -27,6 +27,15 @@ const CONTRACT_ERRORS: Record<string, string> = {
 
 export type TxErrorKind = 'rejected' | 'revert' | 'network' | 'timeout' | 'unknown'
 
+/**
+ * True only for an explicit wallet rejection (EIP-1193 code 4001, typed by viem). This is the one
+ * wallet error that proves nothing was broadcast; message text is never used for that decision.
+ */
+export function isUserRejection(err: unknown): boolean {
+  if (err instanceof BaseError) return !!err.walk((e) => e instanceof UserRejectedRequestError || (e as { code?: unknown }).code === 4001)
+  return (err as { code?: unknown } | null)?.code === 4001
+}
+
 export function describeTxError(err: unknown): { kind: TxErrorKind; message: string } {
   if (err instanceof BaseError) {
     if (err.walk((e) => e instanceof UserRejectedRequestError) || /user rejected|denied/i.test(err.message)) {

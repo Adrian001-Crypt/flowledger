@@ -56,6 +56,16 @@ describe('loadChainDataset history source', () => {
     const r = await loadChainDataset(client, dep, { useIndexer: true, tracked: [] })
     expect(r.historySource).toBe('indexer')
     expect(new Set(getLogs.mock.calls.map((c) => `${c[0].fromBlock}-${c[0].toBlock}`))).toEqual(new Set(['8-10']))
+    expect(r.dataset.coverage).toMatchObject({ toBlock: 10, indexedThrough: 7, headBlock: 10 })
+    expect(r.dataset.coverage.note).toMatch(/through block 7; blocks 8–10 read from RPC/)
+  })
+  it('reads the tail for the addresses the indexer tracks, not the browser list', async () => {
+    const T = '0x90F79bf6EB2c4f870365E785982E1f101E93b906'
+    indexer.status = { trackedAddresses: [T] as never[], cursor: 7, lastError: null }
+    getLogs.mockClear()
+    await loadChainDataset(client, dep, { useIndexer: true, tracked: [A] })
+    const tokenCalls = getLogs.mock.calls.map((c) => (c[0] as { args?: { from?: string[]; to?: string[] } }).args).filter(Boolean)
+    expect(tokenCalls.flatMap((a) => [...(a!.from ?? []), ...(a!.to ?? [])])).toEqual([T, T])
   })
   it('ignores a failing indexer and reads the full history from RPC', async () => {
     indexer.status = { trackedAddresses: [], cursor: 10, lastError: 'getLogs failed' }

@@ -83,3 +83,18 @@ test('an unconfirmed transaction blocks new sends until it is resolved', async (
   await dialog.getByRole('button', { name: 'Stop blocking: I checked, it was not sent' }).click()
   await expect(dialog.getByRole('button', { name: 'Create project' })).toBeEnabled()
 })
+
+test('a mined replacement with different calldata blocks until the user reviews it', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('flowledger.mode', 'local'))
+  await page.goto('/projects/new')
+  await connectAs(page, /Client \(Helio Labs\)/)
+  await page.evaluate(() =>
+    localStorage.setItem('flowledger.pendingTx.e2e-replaced', JSON.stringify({ id: 'e2e-replaced', hash: `0x${'ab'.repeat(32)}`, replacedBy: `0x${'cd'.repeat(32)}`, chainId: 31337, account: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', to: '0x0000000000000000000000000000000000000001', functionName: 'split', label: 'Split 50.00 USDC to 2 recipients', action: 'New split', createdAt: Date.now() })),
+  )
+  await page.reload()
+  const panel = page.getByText('A transaction has not confirmed yet').first().locator('..')
+  await expect(panel).toContainText('replacement was mined')
+  await expect(panel.getByRole('button', { name: 'Check status' })).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Stop blocking: I reviewed the replacement' }).click()
+  await expect(page.getByText('A transaction has not confirmed yet')).toHaveCount(0)
+})

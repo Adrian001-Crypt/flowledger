@@ -214,6 +214,7 @@ export function buildDemoDataset(now = Math.floor(Date.now() / 1000)): Dataset {
       trackedAddresses: demoWorkspace.members.map((m) => m.address),
       fromBlock: null,
       toBlock: null,
+      indexedThrough: null,
       headBlock: null,
       fromTime: now - 150 * DAY,
       toTime: now,

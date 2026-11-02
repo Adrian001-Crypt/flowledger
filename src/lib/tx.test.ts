@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/rules-of-hooks -- the harness calls the real hook outside React on purpose */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { HttpRequestError, UserRejectedRequestError, WaitForTransactionReceiptTimeoutError, type Abi, type Hash, type PublicClient } from 'viem'
+import { BaseError, HttpRequestError, InternalRpcError, ProviderDisconnectedError, UserRejectedRequestError, WaitForTransactionReceiptTimeoutError, type Abi, type Hash, type PublicClient } from 'viem'
 
 // Minimal hook harness: each instance keeps its React state in arrays indexed by call order, so the
 // real hook code runs unchanged. Several instances model several dialogs or tabs; clearing an
@@ -30,7 +30,7 @@ const wallet = vi.hoisted(() => ({ writeContract: vi.fn(), account: '' }))
 vi.mock('wagmi/actions', () => ({ getWalletClient: async () => ({ account: { address: wallet.account }, writeContract: wallet.writeContract }) }))
 vi.mock('./wagmi', () => ({ wagmiConfig: {} }))
 
-const { useTxFlow, FLOW_CHANGED_MESSAGE, NO_HASH_MESSAGE, STORAGE_MESSAGE } = await import('./tx')
+const { useTxFlow, FLOW_CHANGED_MESSAGE, NO_HASH_MESSAGE, REPLACED_MESSAGE, STORAGE_MESSAGE } = await import('./tx')
 const { readPending, removePending } = await import('./pendingTx')
 
 const H1 = `0x${'1'.repeat(64)}` as Hash
@@ -95,6 +95,19 @@ function remount(inst = main) {
   inst.refs = []
 }
 const state = (inst = main) => render(inst).state
+
+/** A second page: fresh modules (no shared in-memory records), same storage and locks. */
+async function otherPage() {
+  vi.resetModules()
+  const m = await import('./tx')
+  const inst = newInst()
+  return () => {
+    h.cur = inst
+    inst.si = 0
+    inst.ri = 0
+    return m.useTxFlow(client as unknown as PublicClient, 31337, 'Split 100 USDC')
+  }
+}
 
 beforeEach(() => {
   for (const t of readPending()) removePending(t.id) // also clears memory-only entries from earlier tests
@@ -261,14 +274,43 @@ describe('useTxFlow when the wallet or storage misbehaves', () => {
     expect(wallet.writeContract).not.toHaveBeenCalled()
   })
 
-  it('keeps an unsaved pending record in memory, so a remount still cannot resend', async () => {
-    store.failKeys = /^flowledger\.pendingTx\./
-    wallet.writeContract.mockResolvedValueOnce(H1).mockResolvedValue(H2)
-    client.waitForTransactionReceipt.mockRejectedValueOnce(timeout())
+  it.each([
+    ['a disconnected provider', () => new ProviderDisconnectedError(new Error('disconnected'))],
+    ['an internal RPC error', () => new InternalRpcError(new Error('internal'))],
+    ['an unrecognised plain error', () => new Error('Request denied by provider policy')],
+    ['a wrapped unknown error', () => new BaseError('wallet failed', { cause: new Error('socket hang up') })],
+  ])('keeps the intent after %s, since it may have been broadcast', async (_, err) => {
+    wallet.writeContract.mockRejectedValueOnce(err()).mockResolvedValue(H2)
     await render().run([step('Split')])
-    expect(state().notice).toMatch(/could not be saved/)
+    expect(state().phase).toBe('unconfirmed')
+    expect(readPending()).toHaveLength(1)
     remount()
     await render().run([step('Split')])
+    expect(wallet.writeContract).toHaveBeenCalledTimes(1)
+  })
+
+  it('never calls the wallet when the intent itself cannot be saved (storage probe still works)', async () => {
+    store.failKeys = /^flowledger\.pendingTx\./
+    await render().run([step('Split')])
+    expect(state().error?.message).toBe(STORAGE_MESSAGE)
+    expect(wallet.writeContract).not.toHaveBeenCalled()
+    expect(readPending()).toEqual([])
+  })
+
+  it('keeps blocking in this page and in another page when only the hash could not be saved', async () => {
+    wallet.writeContract.mockImplementationOnce(async () => {
+      store.failKeys = /^flowledger\.pendingTx\./ // storage fills up after the intent was written
+      return H1
+    })
+    client.waitForTransactionReceipt.mockRejectedValueOnce(timeout())
+    await render().run([step('Split')])
+    expect(state().notice).toMatch(/hash could not be saved/)
+    expect(readPending()[0]).toMatchObject({ hash: H1 }) // this page still knows the hash
+    remount()
+    await render().run([step('Split')])
+    const page2 = await otherPage()
+    await page2().run([step('Split')])
+    expect(page2().state.error?.message).toMatch(/still unconfirmed/)
     expect(wallet.writeContract).toHaveBeenCalledTimes(1)
   })
 
@@ -290,6 +332,65 @@ describe('useTxFlow when the wallet or storage misbehaves', () => {
     expect(state().phase).toBe('error')
     expect(state().error?.message).toMatch(/cancelled/)
     expect(onSuccess).not.toHaveBeenCalled()
+    expect(readPending()).toEqual([])
+  })
+
+  it('holds a mined replacement with different calldata for review instead of reporting "did not happen"', async () => {
+    wallet.writeContract.mockResolvedValueOnce(H1).mockResolvedValue(H3)
+    const onSuccess = vi.fn()
+    client.waitForTransactionReceipt.mockImplementationOnce(async ({ onReplaced }) => {
+      onReplaced({ reason: 'replaced', transaction: { hash: H2, input: '0xabcdef' } })
+      return { status: 'success' }
+    })
+    await render().run([step('Split')], onSuccess)
+    expect(state().phase).toBe('unconfirmed')
+    expect(state().error?.message).toBe(REPLACED_MESSAGE)
+    expect(state().steps[0]).toMatchObject({ state: 'unconfirmed', hash: H2 })
+    expect(readPending()[0]).toMatchObject({ hash: H1, replacedBy: H2 })
+    expect(onSuccess).not.toHaveBeenCalled()
+    // Checking again cannot settle it, and nothing can be sent until the user dismisses it.
+    await render().checkAgain()
+    expect(state().phase).toBe('unconfirmed')
+    remount()
+    await render().run([step('Split')])
+    expect(wallet.writeContract).toHaveBeenCalledTimes(1)
+  })
+
+  it('after the user dismisses a reviewed replacement, the step is not counted as done', async () => {
+    wallet.writeContract.mockResolvedValueOnce(H1)
+    const onSuccess = vi.fn()
+    client.waitForTransactionReceipt.mockImplementationOnce(async ({ onReplaced }) => {
+      onReplaced({ reason: 'replaced', transaction: { hash: H2, input: '0xabcdef' } })
+      return { status: 'success' }
+    })
+    await render().run([step('Split')], onSuccess)
+    for (const t of readPending()) removePending(t.id)
+    await render().checkAgain()
+    expect(state().phase).toBe('error')
+    expect(state().error?.message).toMatch(/not counted as done/)
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it('treats a "cancel" that carries calldata like any other replacement', async () => {
+    wallet.writeContract.mockResolvedValueOnce(H1)
+    client.waitForTransactionReceipt.mockImplementationOnce(async ({ onReplaced }) => {
+      onReplaced({ reason: 'cancelled', transaction: { hash: H2, input: '0x1234' } })
+      return { status: 'success' }
+    })
+    await render().run([step('Split')])
+    expect(state().error?.message).toBe(REPLACED_MESSAGE)
+    expect(readPending()).toHaveLength(1)
+  })
+
+  it('a replacement that reverted changed nothing, so the step failed', async () => {
+    wallet.writeContract.mockResolvedValueOnce(H1)
+    client.waitForTransactionReceipt.mockImplementationOnce(async ({ onReplaced }) => {
+      onReplaced({ reason: 'replaced', transaction: { hash: H2, input: '0xabcdef' } })
+      return { status: 'reverted' }
+    })
+    await render().run([step('Split')])
+    expect(state().phase).toBe('error')
+    expect(state().error?.message).toMatch(/replacement reverted/)
     expect(readPending()).toEqual([])
   })
 
