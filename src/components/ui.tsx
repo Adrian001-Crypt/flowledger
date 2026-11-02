@@ -7,7 +7,7 @@ import { explorerAddressUrl, explorerTxUrl } from '../shared/chains'
 import { formatUsdc } from '../shared/amounts'
 import { shortAddress } from '../lib/format'
 import { useApp, useLabeler } from '../lib/app'
-import type { TxFlowState } from '../lib/tx'
+import { REPLACED_MESSAGE, type TxFlowState } from '../lib/tx'
 
 export const cx = clsx
 
@@ -362,13 +362,13 @@ export function TxProgress({ state, chainId }: { state: TxFlowState; chainId: nu
               {s.state === 'skipped' && <CheckCircle2 className="size-5 text-ink-300" />}
               {s.state === 'failed' && <XCircle className="size-5 text-rose-600" />}
               {(s.state === 'signing' || s.state === 'confirming') && <Loader2 className="size-5 animate-spin text-accent-600" />}
-              {s.state === 'unconfirmed' && <Clock className="size-5 text-amber-600" />}
+              {(s.state === 'unconfirmed' || s.state === 'replaced') && <Clock className="size-5 text-amber-600" />}
               {s.state === 'pending' && <span className="size-2 rounded-full bg-ink-200" />}
             </span>
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-ink-800">{s.label}</div>
               <div className="text-xs text-ink-500">
-                {{ pending: 'Waiting', skipped: 'Not needed (allowance already sufficient)', signing: 'Confirm in your wallet…', confirming: 'Submitted · waiting for confirmation…', unconfirmed: 'Sent · not confirmed yet (will not be resent)', done: 'Confirmed on-chain', failed: 'Failed' }[s.state]}
+                {{ pending: 'Waiting', skipped: 'Not needed (allowance already sufficient)', signing: 'Confirm in your wallet…', confirming: 'Submitted · waiting for confirmation…', unconfirmed: 'Sent · not confirmed yet (will not be resent)', replaced: 'Replaced by a different transaction · outcome not determined', done: 'Confirmed on-chain', failed: 'Failed' }[s.state]}
               </div>
             </div>
             {s.hash && <TxLink hash={s.hash} chainId={chainId} />}
@@ -378,6 +378,25 @@ export function TxProgress({ state, chainId }: { state: TxFlowState; chainId: nu
       {state.phase === 'unconfirmed' && state.error && (
         <Notice tone="warn" title="Not confirmed yet">
           {state.error.message}
+        </Notice>
+      )}
+      {state.phase === 'review' && state.replacement && (
+        <Notice tone="warn" title="Replaced by a different transaction">
+          <p>{REPLACED_MESSAGE}</p>
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>Original: <TxLink hash={state.replacement.original} chainId={chainId} /></span>
+            <span>Replacement (mined): <TxLink hash={state.replacement.replacement} chainId={chainId} /></span>
+          </p>
+        </Notice>
+      )}
+      {state.phase === 'reviewed' && state.replacement && (
+        <Notice tone="info" title="Closed after review">
+          <p>
+            You stopped the block for “{state.replacement.label}”. FlowLedger has not determined whether the replacement made this payment, so
+            this step is not marked done or failed, and this action will not send anything again.
+          </p>
+          <p className="mt-1">If the payment is still needed, close this dialog and start a new action from the page; it shows the current amounts, addresses and network again before anything is signed.</p>
+          <p className="mt-1">Replacement: <TxLink hash={state.replacement.replacement} chainId={chainId} /></p>
         </Notice>
       )}
       {state.phase === 'resumable' && (

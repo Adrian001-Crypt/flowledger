@@ -1,0 +1,39 @@
+
+> flowledger@0.1.0 local:flow
+> tsx scripts/e2e-flow.ts
+
+
+▶ Client creates a 3-milestone project for the studio
+  project #3, total 5,000.00 USDC, metadata stored: true
+
+▶ Client approves and deposits the full amount into escrow
+
+▶ Studio submits milestone 1 delivery
+
+▶ Unauthorized approval by the studio must fail
+
+▶ Client approves milestone 1 → 1,000 USDC released to studio
+  double release correctly rejected
+
+▶ Studio splits the 1,000 USDC 50/30/20 to Mia, Leo, Ava
+
+▶ Finance (studio wallet) schedules 400 USDC to Leo, releasable in 7 days
+  early release correctly rejected
+
+▶ Advance local chain time by 7 days
+  cancel after release time correctly rejected
+
+▶ Leo executes the payment (anyone may; funds go to the payee)
+
+▶ Conservation checks
+  client −5,000.00 USDC
+  studio −400.00 USDC
+  mia    +500.00 USDC
+  leo    +700.00 USDC
+  ava    +200.00 USDC
+  escrow +4,000.00 USDC (held for project #3)
+
+▶ Indexer / service check
+  indexer OK: 41 events, no duplicates, project #3 lifecycle present
+
+✔ End-to-end funds flow passed

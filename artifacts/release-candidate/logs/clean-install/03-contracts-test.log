@@ -1,0 +1,98 @@
+
+> flowledger@0.1.0 contracts:test
+> cd contracts && forge test -vv
+
+No files changed, compilation skipped
+
+Ran 9 tests for test/FlowSplitter.t.sol:FlowSplitterTest
+[PASS] testFuzz_Conservation(uint64,uint16,uint16) (runs: 512, μ: 228939, ~: 228945)
+[PASS] test_RemainderGoesToFirst() (gas: 195148)
+[PASS] test_RevertsBpsNotTotal() (gas: 53121)
+[PASS] test_RevertsDuplicate() (gas: 52090)
+[PASS] test_RevertsInsufficientBalance() (gas: 86407)
+[PASS] test_RevertsShareTooSmall() (gas: 52872)
+[PASS] test_RevertsZeroAddress() (gas: 49745)
+[PASS] test_RevertsZeroBpsAndLengthMismatch() (gas: 81411)
+[PASS] test_SplitExact() (gas: 205371)
+Suite result: ok. 9 passed; 0 failed; 0 skipped; finished in 32.78ms (28.65ms CPU time)
+
+Ran 33 tests for test/FlowEscrow.t.sol:FlowEscrowTest
+[PASS] testFuzz_FundReleaseConservation(uint96,uint8) (runs: 512, μ: 463575, ~: 419963)
+[PASS] test_CancelUnfundedOnly() (gas: 707270)
+[PASS] test_CannotApproveOutOfRange() (gas: 401598)
+[PASS] test_CannotApproveUnsubmitted() (gas: 403832)
+[PASS] test_CannotOverfund() (gas: 303460)
+[PASS] test_CannotReclaimAfterDelivery() (gas: 538338)
+[PASS] test_CannotReclaimSubmitted() (gas: 492492)
+[PASS] test_CannotRefundAboveRemainingAfterReclaim() (gas: 573582)
+[PASS] test_CannotRejectAfterReviewWindow() (gas: 489842)
+[PASS] test_CompletedWhenMixReleasedAndReclaimed() (gas: 828076)
+[PASS] test_CreateValidation() (gas: 191639)
+[PASS] test_DisputeBlocksTimeoutAndSettlementExits() (gas: 936789)
+[PASS] test_DoubleReleaseFails() (gas: 599922)
+[PASS] test_EveryStateChangeInvalidatesOffers() (gas: 773218)
+[PASS] test_FullLifecycle() (gas: 942993)
+[PASS] test_OldOfferDoesNotReviveWhenEscrowReturnsToSameAmount() (gas: 901239)
+[PASS] test_OnlyPayeeCanSubmit() (gas: 392749)
+[PASS] test_OnlyPayerCanFundApproveReject() (gas: 573091)
+[PASS] test_PartialFundingAndCoverage() (gas: 715204)
+[PASS] test_ReclaimOverdueNonDelivery() (gas: 603640)
+[PASS] test_ReclaimUnderfundedRefundsOnlyExcess() (gas: 733529)
+[PASS] test_RejectThenResubmit() (gas: 664870)
+[PASS] test_RejectsFeeOnTransferToken() (gas: 985594)
+[PASS] test_ReleaseAfterReviewTimeout() (gas: 583922)
+[PASS] test_SettlementAmountsMustMatchSigned() (gas: 450110)
+[PASS] test_SettlementExpired() (gas: 436705)
+[PASS] test_SettlementMustEqualEscrow() (gas: 440808)
+[PASS] test_SettlementOwnSignatureRejected() (gas: 450075)
+[PASS] test_SettlementReplayFails() (gas: 589953)
+[PASS] test_SettlementSignatureBoundToContract() (gas: 450934)
+[PASS] test_SettlementSignedByPayeeExecutedByPayer() (gas: 776593)
+[PASS] test_SettlementStaleAfterReleaseOrNonceBump() (gas: 722407)
+[PASS] test_SettlementStrangerRejected() (gas: 436074)
+Suite result: ok. 33 passed; 0 failed; 0 skipped; finished in 32.95ms (43.50ms CPU time)
+
+Ran 11 tests for test/FlowSchedule.t.sol:FlowScheduleTest
+[PASS] testFuzz_CancelClaimRace(uint64,uint64) (runs: 512, μ: 302652, ~: 296475)
+[PASS] test_CancelAfterPaidFails() (gas: 286857)
+[PASS] test_CancelAtReleaseTimeFails() (gas: 222570)
+[PASS] test_CancelBeforeReleaseRefunds() (gas: 296629)
+[PASS] test_DoubleReleaseFails() (gas: 284157)
+[PASS] test_EarlyReleaseFails() (gas: 222084)
+[PASS] test_OnlyPayerCancels() (gas: 219821)
+[PASS] test_RejectsFeeOnTransferToken() (gas: 879046)
+[PASS] test_ReleaseAtExactTimeByAnyone() (gas: 288566)
+[PASS] test_ScheduleEscrowsFunds() (gas: 220027)
+[PASS] test_Validation() (gas: 162874)
+Suite result: ok. 11 passed; 0 failed; 0 skipped; finished in 32.77ms (31.41ms CPU time)
+
+Ran 1 test for test/EscrowInvariant.t.sol:EscrowInvariantTest
+[PASS]
+EscrowInvariantTest invariants:
+[PASS] invariant_BalanceEqualsSumOfEscrow
+[PASS] invariant_EscrowCoversSubmittedAndBoundedByActive
+ EscrowInvariantTest invariants (runs: 128, calls: 8192, reverts: 0)
+
+╭---------------+----------+-------+---------+----------╮
+| Contract      | Selector | Calls | Reverts | Discards |
++=======================================================+
+| EscrowHandler | approve  | 1024  | 0       | 0        |
+|---------------+----------+-------+---------+----------|
+| EscrowHandler | create   | 1045  | 0       | 0        |
+|---------------+----------+-------+---------+----------|
+| EscrowHandler | fund     | 1051  | 0       | 0        |
+|---------------+----------+-------+---------+----------|
+| EscrowHandler | reclaim  | 1052  | 0       | 0        |
+|---------------+----------+-------+---------+----------|
+| EscrowHandler | reject   | 1069  | 0       | 0        |
+|---------------+----------+-------+---------+----------|
+| EscrowHandler | submit   | 975   | 0       | 0        |
+|---------------+----------+-------+---------+----------|
+| EscrowHandler | timeout  | 978   | 0       | 0        |
+|---------------+----------+-------+---------+----------|
+| EscrowHandler | warp     | 998   | 0       | 0        |
+╰---------------+----------+-------+---------+----------╯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 1.84s (1.84s CPU time)
+
+Ran 4 test suites in 1.85s (1.94s CPU time): 54 tests passed, 0 failed, 0 skipped (54 total tests)

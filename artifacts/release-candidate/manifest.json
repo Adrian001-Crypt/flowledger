@@ -1,0 +1,13 @@
+{
+  "base_commit": "52af4e476351ed3bbf928290356b008a6050388f",
+  "state": "working tree on top of base_commit (uncommitted when recorded)",
+  "recorded_at": "2026-11-01T22:55:00-06:00",
+  "files_fingerprint": { "algorithm": "sha256 of sorted 'shasum -a 256' lines over git ls-files -co --exclude-standard (excluding this manifest)", "files": 135, "sha256": "c4264efc5268401e6d2c4d94a225d941b7229ef366c2d8346e88fe4d3b8fd698" },
+  "environment": { "os": "macOS arm64 (Darwin 25.5.0)", "node": "26.13.0", "npm": "11.20.0", "forge": "1.8.7", "solc": "0.8.30", "playwright": "1.64.1", "browser": "Google Chrome (installed), headless" },
+  "results": {
+    "clean_install": { "npm_ci": 0, "contracts_test": "54 passed", "abi_diff": "none", "unit": "93 passed", "lint": 0, "typecheck": 0, "build": 0 },
+    "local_chain": { "local_up": 0, "deploy_verify_local": 0, "local_flow_with_indexer": 0, "playwright": "21 passed", "prod_smoke": "health 200 json, SPA 200, unknown api 404 json, 30KB body 413" }
+  },
+  "not_run": ["real wallet extensions", "Arc testnet/mainnet", "public HTTPS deployment", "GitHub Actions", "storage-quota exhaustion in a real browser"],
+  "source_zip": "not produced yet: build it from the commit with git archive after committing"
+}

@@ -1,0 +1,5 @@
+
+> flowledger@0.1.0 abis
+> tsx scripts/export-abis.ts
+
+wrote src/shared/abis.generated.ts

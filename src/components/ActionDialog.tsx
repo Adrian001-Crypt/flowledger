@@ -14,7 +14,8 @@ import { Button, Modal, Notice, TxProgress } from './ui'
  * rejection/failure recovery (retry resumes at the failed step) and double-submit protection.
  * A sent-but-unconfirmed step is never retried: it can only be checked again by its hash. When that
  * check confirms it, the remaining steps wait for an explicit Continue (re-checked against the wallet
- * and network the action started with).
+ * and network the action started with). A step replaced by a different transaction waits for the user's
+ * review, and once dismissed the dialog only closes: it never offers a retry for an undetermined outcome.
  */
 export function ActionDialog({ open, onOpenChange, title, description, summary, steps, confirmLabel, onSuccess, warning, danger }: {
   open: boolean
@@ -65,7 +66,9 @@ export function ActionDialog({ open, onOpenChange, title, description, summary, 
       footer={
         phase === 'success' ? (
           <Button variant="primary" onClick={() => onOpenChange(false)}>Done</Button>
-        ) : phase === 'unconfirmed' ? (
+        ) : phase === 'reviewed' ? (
+          <Button variant="primary" onClick={() => onOpenChange(false)}>Close</Button>
+        ) : phase === 'unconfirmed' || phase === 'review' ? (
           <>
             <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
             <Button variant="primary" onClick={() => flow.checkAgain()}>Check status again</Button>

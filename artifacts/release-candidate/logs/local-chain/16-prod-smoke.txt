@@ -1,0 +1,4 @@
+GET /api/health -> 200 application/json
+GET /projects/1 -> 200 text/html; charset=utf-8 <title>FlowLedger</title>
+GET /api/nope -> {"error":"Not found"} 404 application/json
+POST /api/blobs 30KB -> 413

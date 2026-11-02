@@ -13,7 +13,7 @@ FlowLedger is a hackathon **engineering draft** (not audited, not production-rea
 | Service | Hono + Node built-in `node:sqlite`: SIWE sessions, workspaces/roles, content-addressed metadata, log indexer |
 | Tests | Foundry (unit, fuzz, invariant), Vitest (domain + API), Playwright (Demo pages + UI-driven Local flow), scripted on-chain E2E |
 
-**Arc Studio status:** the code was written locally in Claude Code. It has **not** yet been built, tested or deployed in Arc Studio, and nothing has been deployed to Arc testnet or mainnet. The hackathon requires Arc Studio usage and a mainnet USDC transaction. See [`docs/arc-studio-workflow.md`](docs/arc-studio-workflow.md) and [`docs/submission-checklist.md`](docs/submission-checklist.md).
+**Arc Studio status:** the code was written locally in Claude Code. It has **not** yet been built, tested or deployed in Arc Studio, and nothing has been deployed to Arc testnet or mainnet. The hackathon requires Arc Studio usage and a mainnet USDC transaction. See [`docs/studio-provenance.md`](docs/studio-provenance.md), [`docs/release-readiness.md`](docs/release-readiness.md) and [`docs/submission-package.md`](docs/submission-package.md).
 
 ## Quick start
 

@@ -1,6 +1,6 @@
 # 交接文档
 
-更新：2026-11-01 晚（本地）。**截止时间按更早的 2026-11-02 03:59 UTC（芝加哥 11-01 21:59 CST）准备**，原因见 `submission-checklist.md`。
+更新：2026-11-01 22:55 CST。**活动页（11-01 22:32 CST 读取）显示截止为 11-01 22:59（UTC−6）。本轮提交条件未满足**，见 `submission-package.md`、`studio-provenance.md`、`release-readiness.md`。
 
 ## 当前状态
 - ✅ 合约：FlowEscrow / FlowSplitter / FlowSchedule + Deploy 脚本；54 个 Foundry 测试通过。
@@ -68,6 +68,16 @@
 | F5 P3 覆盖范围报告旧游标 | `coverage.toBlock` 为快照区块，新增 `indexedThrough`；说明文字写明哪段来自 RPC；尾段使用索引器的地址列表 | `chainData.test.ts` 2 项 |
 
 合约未改动（自 42f07f5 起）。
+
+## 第五轮评审（Astra，针对 52af4e4）与执行手册的处理
+| 问题 | 处理 | 回归测试 |
+|---|---|---|
+| R52-1 P2 人工解除替换交易后仍显示普通 Retry（TX-REVIEW-01） | 新增 `review` / `reviewed` 两个流程状态和 `replaced` 步骤状态。review 时阻断并显示原交易与替换交易链接；解除后原对话框只有"关闭"，步骤不算 done 也不算 failed，不调用 onSuccess；流程标记为关闭，之后的 run 不会到达钱包。替换哈希写失败时提示刷新后只剩原交易记录 | `tx.test.ts` 5 项；Playwright：真实同 nonce 替换交易走完原 ActionDialog 的"解除 → 再查询"；撤回修复后单元和浏览器测试都失败 |
+| 手册 TX05 真实双页 | 两个真实页面同时点击确认：交易池里只有 1 笔，刷新后记录仍阻断 | Playwright（真实浏览器 + 本地测试签名器） |
+| 手册 7.1 干净安装 | 临时副本从 `npm ci` 开始全部重跑，期间发现并修正了 e2e 的类型错误 | `artifacts/release-candidate/logs/` |
+| 手册 11 交付材料 | 新增 `release-readiness.md`、`studio-provenance.md`、`submission-package.md`、`artifacts/release-candidate/` | — |
+
+未做：手册第 5–6 节的产品文案与页面收尾（首页标题、30 USDC 演示数据集、逐页视觉验收）。
 
 仍未做：合约层操作 ID 去重、跨设备交易恢复、两个真实浏览器标签页与真实钱包加速/取消的验证、多索引进程共享数据库、全量读取的分页/增量缓存与负载测试、ERC-1271 自动化测试、真实钱包与 Arc 测试网验证、公网部署。
 

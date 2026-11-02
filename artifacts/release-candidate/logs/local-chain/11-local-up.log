@@ -1,0 +1,422 @@
+
+> flowledger@0.1.0 local:up
+> npm run contracts:build && npm run abis && npm run local:deploy && npm run local:seed
+
+
+> flowledger@0.1.0 contracts:build
+> cd contracts && forge build
+
+No files changed, compilation skipped
+warning[uninitialized-local]: local variable is read before being initialized
+   ╭▸ src/FlowSplitter.sol:56:13
+   │
+56 │             bpsSum += bps[i];
+   │             ━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/uninitialized-local
+
+warning[uninitialized-local]: local variable is read before being initialized
+   ╭▸ src/FlowSplitter.sol:60:13
+   │
+60 │             paid += s;
+   │             ━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/uninitialized-local
+
+warning[require-revert-in-loop]: `require` or `revert` inside a loop
+   ╭▸ src/FlowSplitter.sol:51:34
+   │
+51 │             if (r == address(0)) revert ZeroAddress();
+   │                                  ━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/require-revert-in-loop
+
+warning[require-revert-in-loop]: `require` or `revert` inside a loop
+   ╭▸ src/FlowSplitter.sol:52:30
+   │
+52 │             if (bps[i] == 0) revert InvalidParams();
+   │                              ━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/require-revert-in-loop
+
+warning[require-revert-in-loop]: `require` or `revert` inside a loop
+   ╭▸ src/FlowSplitter.sol:54:41
+   │
+54 │                 if (recipients[j] == r) revert DuplicateRecipient();
+   │                                         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/require-revert-in-loop
+
+warning[require-revert-in-loop]: `require` or `revert` inside a loop
+   ╭▸ src/FlowSplitter.sol:58:25
+   │
+58 │             if (s == 0) revert ShareTooSmall();
+   │                         ━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/require-revert-in-loop
+
+warning[uninitialized-local]: local variable is read before being initialized
+    ╭▸ src/FlowEscrow.sol:137:13
+    │
+137 │             total += amounts[i];
+    │             ━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/uninitialized-local
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/FlowEscrow.sol:136:36
+    │
+136 │             if (amounts[i] == 0 || dueDates[i] <= block.timestamp) revert InvalidParams();
+    │                                    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+   ╭▸ src/FlowSchedule.sol:69:13
+   │
+69 │         if (releaseAt <= block.timestamp || releaseAt > block.timestamp + MAX_HORIZON) revert InvalidParams();
+   │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+   ╭▸ src/FlowSchedule.sol:69:45
+   │
+69 │         if (releaseAt <= block.timestamp || releaseAt > block.timestamp + MAX_HORIZON) revert InvalidParams();
+   │                                             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[require-revert-in-loop]: `require` or `revert` inside a loop
+    ╭▸ src/FlowEscrow.sol:136:68
+    │
+136 │             if (amounts[i] == 0 || dueDates[i] <= block.timestamp) revert InvalidParams();
+    │                                                                    ━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/require-revert-in-loop
+
+warning[unsafe-typecast]: typecast can truncate values
+   ╭▸ src/FlowSchedule.sol:75:24
+   │
+75 │             createdAt: uint64(block.timestamp),
+   │                        ━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ├ note: consider disabling this lint if you're certain the cast is safe
+   │       
+   │       // casting to 'uint64' is safe because [explain why]
+   │       // forge-lint: disable-next-line(unsafe-typecast)
+   │       
+   │       
+   ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
+
+warning[incorrect-strict-equality]: dangerous strict equality check on an externally-influenced value
+   ╭▸ src/FlowSchedule.sol:84:13
+   │
+84 │         if (token.balanceOf(address(this)) - beforeBal != amount) revert TransferMismatch();
+   │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/incorrect-strict-equality
+
+warning[unsafe-typecast]: typecast can truncate values
+    ╭▸ src/FlowEscrow.sol:152:24
+    │
+152 │             createdAt: uint64(block.timestamp),
+    │                        ━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ├ note: consider disabling this lint if you're certain the cast is safe
+    │       
+    │       // casting to 'uint64' is safe because [explain why]
+    │       // forge-lint: disable-next-line(unsafe-typecast)
+    │       
+    │       
+    ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
+
+warning[unsafe-typecast]: typecast can truncate values
+    ╭▸ src/FlowEscrow.sol:155:29
+    │
+155 │             milestoneCount: uint32(n),
+    │                             ━━━━━━━━━
+    │
+    ├ note: consider disabling this lint if you're certain the cast is safe
+    │       
+    │       // casting to 'uint32' is safe because [explain why]
+    │       // forge-lint: disable-next-line(unsafe-typecast)
+    │       
+    │       
+    ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+   ╭▸ src/FlowSchedule.sol:93:13
+   │
+93 │         if (block.timestamp < p.releaseAt) revert TooEarly();
+   │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[incorrect-strict-equality]: dangerous strict equality check on an externally-influenced value
+    ╭▸ src/FlowEscrow.sol:184:13
+    │
+184 │         if (token.balanceOf(address(this)) - beforeBal != amount) revert TransferMismatch();
+    │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/incorrect-strict-equality
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/FlowSchedule.sol:104:13
+    │
+104 │         if (block.timestamp >= p.releaseAt) revert TooLate();
+    │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/FlowSchedule.sol:116:48
+    │
+116 │         return p.status == Status.Scheduled && block.timestamp >= p.releaseAt;
+    │                                                ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/FlowEscrow.sol:214:13
+    │
+214 │         if (block.timestamp >= uint256(m.submittedAt) + p.reviewPeriod) revert Expired();
+    │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/FlowEscrow.sol:234:13
+    │
+234 │         if (block.timestamp < uint256(m.dueDate) + RECLAIM_GRACE) revert TooEarly();
+    │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[unsafe-typecast]: typecast can truncate values
+    ╭▸ src/FlowEscrow.sol:242:23
+    │
+242 │         p.refunded += uint128(refund);
+    │                       ━━━━━━━━━━━━━━━
+    │
+    ├ note: consider disabling this lint if you're certain the cast is safe
+    │       
+    │       // casting to 'uint128' is safe because [explain why]
+    │       // forge-lint: disable-next-line(unsafe-typecast)
+    │       
+    │       
+    ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
+
+warning[unsafe-typecast]: typecast can truncate values
+    ╭▸ src/FlowEscrow.sol:262:25
+    │
+262 │         m.submittedAt = uint64(block.timestamp);
+    │                         ━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ├ note: consider disabling this lint if you're certain the cast is safe
+    │       
+    │       // casting to 'uint64' is safe because [explain why]
+    │       // forge-lint: disable-next-line(unsafe-typecast)
+    │       
+    │       
+    ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/FlowEscrow.sol:275:54
+    │
+275 │         if (m.status == MilestoneStatus.Submitted && block.timestamp < uint256(m.submittedAt) + p.reviewPeriod) {
+    │                                                      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/FlowEscrow.sol:303:13
+    │
+303 │         if (block.timestamp > deadline) revert Expired();
+    │             ━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[reentrancy-events]: event emitted after an external call; reentrancy can reorder or fabricate logs that off-chain consumers rely on
+    ╭▸ src/FlowEscrow.sol:322:9
+    │
+322 │         emit ProjectSettled(projectId, payeeAmount, payerAmount, nonce);
+    │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/reentrancy-events
+
+warning[unsafe-typecast]: typecast can truncate values
+    ╭▸ src/FlowEscrow.sol:310:29
+    │
+310 │         p.settlementNonce = uint64(nonce + 1);
+    │                             ━━━━━━━━━━━━━━━━━
+    │
+    ├ note: consider disabling this lint if you're certain the cast is safe
+    │       
+    │       // casting to 'uint64' is safe because [explain why]
+    │       // forge-lint: disable-next-line(unsafe-typecast)
+    │       
+    │       
+    ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
+
+warning[unsafe-typecast]: typecast can truncate values
+    ╭▸ src/FlowEscrow.sol:318:23
+    │
+318 │         p.released += uint128(payeeAmount);
+    │                       ━━━━━━━━━━━━━━━━━━━━
+    │
+    ├ note: consider disabling this lint if you're certain the cast is safe
+    │       
+    │       // casting to 'uint128' is safe because [explain why]
+    │       // forge-lint: disable-next-line(unsafe-typecast)
+    │       
+    │       
+    ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
+
+warning[unsafe-typecast]: typecast can truncate values
+    ╭▸ src/FlowEscrow.sol:319:23
+    │
+319 │         p.refunded += uint128(payerAmount);
+    │                       ━━━━━━━━━━━━━━━━━━━━
+    │
+    ├ note: consider disabling this lint if you're certain the cast is safe
+    │       
+    │       // casting to 'uint128' is safe because [explain why]
+    │       // forge-lint: disable-next-line(unsafe-typecast)
+    │       
+    │       
+    ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
+
+warning[uninitialized-local]: local variable is read before being initialized
+    ╭▸ src/FlowEscrow.sol:420:95
+    │
+420 │             if (m.status == MilestoneStatus.Pending || m.status == MilestoneStatus.Submitted) need += m.amount;
+    │                                                                                               ━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/uninitialized-local
+
+warning[uninitialized-local]: local variable is read before being initialized
+    ╭▸ src/FlowEscrow.sol:434:13
+    │
+434 │         if (anyReleased) {
+    │             ━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/uninitialized-local
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/FlowEscrow.t.sol:32:25
+    │
+ 32 │         due[0] = uint64(block.timestamp + 10 days);
+    │                         ━━━━━━━━━━━━━━━
+    ‡
+242 │         vm.warp(block.timestamp + REVIEW - 1);
+    │         ───────────────────────────────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/FlowEscrow.t.sol:33:25
+    │
+ 33 │         due[1] = uint64(block.timestamp + 20 days);
+    │                         ━━━━━━━━━━━━━━━
+    ‡
+242 │         vm.warp(block.timestamp + REVIEW - 1);
+    │         ───────────────────────────────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/FlowEscrow.t.sol:34:25
+    │
+ 34 │         due[2] = uint64(block.timestamp + 30 days);
+    │                         ━━━━━━━━━━━━━━━
+    ‡
+242 │         vm.warp(block.timestamp + REVIEW - 1);
+    │         ───────────────────────────────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/FlowEscrow.t.sol:242:17
+    │
+242 │         vm.warp(block.timestamp + REVIEW - 1);
+    │         ────────━━━━━━━━━━━━━━━────────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/FlowEscrow.t.sol:246:17
+    │
+246 │         vm.warp(block.timestamp + REVIEW);
+    │         ────────━━━━━━━━━━━━━━━────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/FlowEscrow.t.sol:252:17
+    │
+252 │         vm.warp(block.timestamp + REVIEW - 1);
+    │         ────────━━━━━━━━━━━━━━━────────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/FlowEscrow.t.sol:260:17
+    │
+260 │         vm.warp(block.timestamp + 365 days);
+    │         ────────━━━━━━━━━━━━━━━──────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/FlowEscrow.t.sol:395:28
+    │
+395 │         uint256 deadline = block.timestamp + 1 days;
+    │                            ━━━━━━━━━━━━━━━
+396 │         bytes memory sig = _sign(studioPk, id, 0, 4_500e6, _nonce(id), deadline);
+397 │         vm.warp(deadline + 1);
+    │         ───────────────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/FlowSchedule.t.sol:20:21
+    │
+ 20 │         at = uint64(block.timestamp + delay);
+    │                     ━━━━━━━━━━━━━━━
+    ‡
+122 │         vm.warp(t);
+    │         ────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+
+> flowledger@0.1.0 abis
+> tsx scripts/export-abis.ts
+
+wrote src/shared/abis.generated.ts
+
+> flowledger@0.1.0 local:deploy
+> tsx scripts/deploy-local.ts
+
+MockUSDC      0x5fbdb2315678afecb367f032d93f642f64180aa3  (tx 0xcbeebadaa2ae3e843cb1b3ce449dd9f084b6c68e7d6a7254820e21de57565f5e)
+FlowEscrow    0xe7f1725e7734ce288f8367e1bb143e90bb3f0512  (tx 0x992b2d7cf310194a77f39a1d054d447f67f268e46a5e860dc2ebe27a390f29ad)
+FlowSplitter  0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0  (tx 0x5ca1a9bcae2abba1d02178fad9327e8fa4f83c0dd7911e860fc457f44db48825)
+FlowSchedule  0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9  (tx 0xd9760ae51cb51f0eea331d86f36ab9d021e40a5ce776ba2ba9776b516a36650e)
+Minted 250,000 MockUSDC to client, studio, mia, leo, ava
+Wrote deployments/local.json
+
+> flowledger@0.1.0 local:seed
+> tsx scripts/seed-local.ts
+
+Created workspace Northwind Studio (local)
+Seeded project #1 (funded, M1 released + split, M2 in review), a draft project, and 2 scheduled payments.

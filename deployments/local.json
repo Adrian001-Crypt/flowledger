@@ -9,16 +9,16 @@
     "FlowSplitter": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
     "FlowSchedule": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9"
   },
-  "deployBlock": 8,
+  "deployBlock": 9,
   "deployTxs": {
-    "MockUSDC": "0xbed3e0635464eacf26348e97383589a710d9a596331210c828620ba77886a489",
-    "FlowEscrow": "0x92b0141afd30f0e6b107424a7eb17afe517dbc764f705c2fd45295f2880c71fb",
-    "FlowSplitter": "0xd0520ab1dd8e9058e82ed17ea657b518f5b4a01e72bfadbfb7eb73984fa50f3d",
-    "FlowSchedule": "0x0a0ba1d7bb7a3a9e9331e465e95ad89e6d6cffa22a8964f43c437bb79c9047c8"
+    "MockUSDC": "0xcbeebadaa2ae3e843cb1b3ce449dd9f084b6c68e7d6a7254820e21de57565f5e",
+    "FlowEscrow": "0x992b2d7cf310194a77f39a1d054d447f67f268e46a5e860dc2ebe27a390f29ad",
+    "FlowSplitter": "0x5ca1a9bcae2abba1d02178fad9327e8fa4f83c0dd7911e860fc457f44db48825",
+    "FlowSchedule": "0xd9760ae51cb51f0eea331d86f36ab9d021e40a5ce776ba2ba9776b516a36650e"
   },
-  "deployedAt": "2026-11-02T00:37:33.403Z",
+  "deployedAt": "2026-11-02T04:48:09.517Z",
   "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-  "gitCommit": "42f07f5",
+  "gitCommit": "52af4e4",
   "contractVersion": "0.1.0",
   "notes": "Local anvil deployment with MockUSDC (6 decimals). Addresses are deterministic on a fresh anvil but meaningless elsewhere."
 }

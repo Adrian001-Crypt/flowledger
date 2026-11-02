@@ -30,7 +30,7 @@ const wallet = vi.hoisted(() => ({ writeContract: vi.fn(), account: '' }))
 vi.mock('wagmi/actions', () => ({ getWalletClient: async () => ({ account: { address: wallet.account }, writeContract: wallet.writeContract }) }))
 vi.mock('./wagmi', () => ({ wagmiConfig: {} }))
 
-const { useTxFlow, FLOW_CHANGED_MESSAGE, NO_HASH_MESSAGE, REPLACED_MESSAGE, STORAGE_MESSAGE } = await import('./tx')
+const { useTxFlow, FLOW_CHANGED_MESSAGE, NO_HASH_MESSAGE, REVIEWED_MESSAGE, STORAGE_MESSAGE } = await import('./tx')
 const { readPending, removePending } = await import('./pendingTx')
 
 const H1 = `0x${'1'.repeat(64)}` as Hash
@@ -335,50 +335,92 @@ describe('useTxFlow when the wallet or storage misbehaves', () => {
     expect(readPending()).toEqual([])
   })
 
-  it('holds a mined replacement with different calldata for review instead of reporting "did not happen"', async () => {
-    wallet.writeContract.mockResolvedValueOnce(H1).mockResolvedValue(H3)
-    const onSuccess = vi.fn()
+  const replacedBy = (input = '0xabcdef', reason = 'replaced') =>
     client.waitForTransactionReceipt.mockImplementationOnce(async ({ onReplaced }) => {
-      onReplaced({ reason: 'replaced', transaction: { hash: H2, input: '0xabcdef' } })
+      onReplaced({ reason, transaction: { hash: H2, input } })
       return { status: 'success' }
     })
+
+  it('holds a mined replacement with different calldata for review: blocked, no retry, no success', async () => {
+    wallet.writeContract.mockResolvedValueOnce(H1).mockResolvedValue(H3)
+    const onSuccess = vi.fn()
+    replacedBy()
     await render().run([step('Split')], onSuccess)
-    expect(state().phase).toBe('unconfirmed')
-    expect(state().error?.message).toBe(REPLACED_MESSAGE)
-    expect(state().steps[0]).toMatchObject({ state: 'unconfirmed', hash: H2 })
+    expect(state().phase).toBe('review')
+    expect(state().error).toBeNull()
+    expect(state().replacement).toEqual({ label: 'Split', original: H1, replacement: H2 })
+    expect(state().steps[0]).toMatchObject({ state: 'replaced', hash: H2 })
     expect(readPending()[0]).toMatchObject({ hash: H1, replacedBy: H2 })
     expect(onSuccess).not.toHaveBeenCalled()
-    // Checking again cannot settle it, and nothing can be sent until the user dismisses it.
+    // Checking again (repeatedly) cannot settle it, looks nothing up and sends nothing.
     await render().checkAgain()
-    expect(state().phase).toBe('unconfirmed')
+    await render().checkAgain()
+    expect(state().phase).toBe('review')
+    expect(readPending()).toHaveLength(1)
+    expect(client.waitForTransactionReceipt).toHaveBeenCalledTimes(1)
     remount()
     await render().run([step('Split')])
     expect(wallet.writeContract).toHaveBeenCalledTimes(1)
   })
 
-  it('after the user dismisses a reviewed replacement, the step is not counted as done', async () => {
-    wallet.writeContract.mockResolvedValueOnce(H1)
+  it('after the user dismisses the replacement, the flow closes: not done, not failed, and never retried', async () => {
+    wallet.writeContract.mockResolvedValueOnce(H1).mockResolvedValue(H3)
     const onSuccess = vi.fn()
+    replacedBy()
+    await render().run([step('Split'), step('Second step')], onSuccess)
+    // Dismissed from the pending panel (this or another tab): only the stored record goes away.
+    for (const t of readPending()) removePending(t.id)
+    await render().checkAgain()
+    expect(state().phase).toBe('reviewed')
+    expect(state().error).toBeNull()
+    expect(state().steps.map((x) => x.state)).toEqual(['replaced', 'pending'])
+    await render().checkAgain()
+    expect(state().phase).toBe('reviewed')
+    // Even if something tried to resume the old flow, it is refused before reaching the wallet.
+    await render().run([step('Split'), step('Second step')], onSuccess, render().resumeIndex)
+    await render().run([step('Split'), step('Second step')], onSuccess, 0)
+    expect(state().phase).toBe('reviewed')
+    expect(state().notice).toBe(REVIEWED_MESSAGE)
+    expect(wallet.writeContract).toHaveBeenCalledTimes(1)
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it('a new action after closing starts from a fresh confirmation, and sends only when run', async () => {
+    wallet.writeContract.mockResolvedValueOnce(H1).mockResolvedValue(H3)
+    replacedBy()
+    await render().run([step('Split')])
+    for (const t of readPending()) removePending(t.id)
+    await render().checkAgain()
+    render().reset() // dialog closed
+    expect(state().phase).toBe('idle')
+    expect(wallet.writeContract).toHaveBeenCalledTimes(1)
+    client.waitForTransactionReceipt.mockResolvedValue({ status: 'success' })
+    await render().run([step('Split')])
+    expect(state().phase).toBe('success')
+    expect(wallet.writeContract).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the original record blocking when the replacement link cannot be saved', async () => {
+    wallet.writeContract.mockResolvedValueOnce(H1)
     client.waitForTransactionReceipt.mockImplementationOnce(async ({ onReplaced }) => {
+      store.failKeys = /^flowledger\.pendingTx\./
       onReplaced({ reason: 'replaced', transaction: { hash: H2, input: '0xabcdef' } })
       return { status: 'success' }
     })
-    await render().run([step('Split')], onSuccess)
-    for (const t of readPending()) removePending(t.id)
-    await render().checkAgain()
-    expect(state().phase).toBe('error')
-    expect(state().error?.message).toMatch(/not counted as done/)
-    expect(onSuccess).not.toHaveBeenCalled()
+    await render().run([step('Split')])
+    expect(state().phase).toBe('review')
+    expect(state().notice).toMatch(/replacement link could not be saved/)
+    const page2 = await otherPage()
+    await page2().run([step('Split')])
+    expect(page2().state.error?.message).toMatch(/still unconfirmed/)
+    expect(wallet.writeContract).toHaveBeenCalledTimes(1)
   })
 
   it('treats a "cancel" that carries calldata like any other replacement', async () => {
     wallet.writeContract.mockResolvedValueOnce(H1)
-    client.waitForTransactionReceipt.mockImplementationOnce(async ({ onReplaced }) => {
-      onReplaced({ reason: 'cancelled', transaction: { hash: H2, input: '0x1234' } })
-      return { status: 'success' }
-    })
+    replacedBy('0x1234', 'cancelled')
     await render().run([step('Split')])
-    expect(state().error?.message).toBe(REPLACED_MESSAGE)
+    expect(state().phase).toBe('review')
     expect(readPending()).toHaveLength(1)
   })
 

@@ -1,0 +1,11 @@
+01-npm-ci exit=0
+02-setup-contracts exit=0
+03-contracts-test exit=0
+04-contracts-build exit=0
+05-abis exit=0
+06-abi-diff exit=0
+07-unit exit=0
+08-lint exit=0
+09-typecheck exit=0
+10-build exit=0
+DONE
