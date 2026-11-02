@@ -12,7 +12,9 @@ import { Button, Modal, Notice, TxProgress } from './ui'
  * Standard pattern for every on-chain action:
  * summary → confirm → per-step wallet signature → confirmation → refresh, with
  * rejection/failure recovery (retry resumes at the failed step) and double-submit protection.
- * A sent-but-unconfirmed step is never retried: it can only be checked again by its hash.
+ * A sent-but-unconfirmed step is never retried: it can only be checked again by its hash. When that
+ * check confirms it, the remaining steps wait for an explicit Continue (re-checked against the wallet
+ * and network the action started with).
  */
 export function ActionDialog({ open, onOpenChange, title, description, summary, steps, confirmLabel, onSuccess, warning, danger }: {
   open: boolean
@@ -68,6 +70,11 @@ export function ActionDialog({ open, onOpenChange, title, description, summary, 
             <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
             <Button variant="primary" onClick={() => flow.checkAgain()}>Check status again</Button>
           </>
+        ) : phase === 'resumable' ? (
+          <>
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
+            <Button variant="primary" onClick={() => start(true)} disabled={!gate.ok || blocked}>Continue with remaining steps</Button>
+          </>
         ) : phase === 'error' ? (
           <>
             <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
@@ -87,7 +94,7 @@ export function ActionDialog({ open, onOpenChange, title, description, summary, 
         <dl className="divide-y divide-ink-100 rounded-lg border border-ink-100 bg-ink-50/50 px-4">{summary}</dl>
         {warning}
         {!gate.ok && <Notice tone="warn">{gate.reason}</Notice>}
-        {blocked && phase !== 'unconfirmed' && phase !== 'running' && <PendingTxPanel compact />}
+        {blocked && phase !== 'running' && <PendingTxPanel compact />}
         <TxProgress state={flow.state} chainId={chainId} />
       </div>
     </Modal>

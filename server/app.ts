@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { getAddress, isAddress, type Address, type Hex, type PublicClient } from 'viem'
 import { canonicalJson, hashJson } from '../src/shared/hash'
 import { metadataError } from '../src/shared/metadata'
@@ -165,12 +166,17 @@ export function createApp(deps: AppDeps) {
   })
 
   // ---------------------------------------------------------------- content-addressed metadata
-  app.post('/blobs', async (c) => {
+  // The limit is enforced while the body streams in (and up front from Content-Length), so an
+  // oversized upload is never buffered whole.
+  const blobBodyLimit = bodyLimit({ maxSize: MAX_BLOB_BODY, onError: (c) => c.json({ error: 'Metadata too large (16 KB max)' }, 413) })
+  app.post('/blobs', blobBodyLimit, async (c) => {
     rateLimit(c, 'blobs', 120)
-    // Reject oversized bodies before parsing them.
-    const raw = await c.req.text()
-    if (raw.length > MAX_BLOB_BODY) throw new HttpError(413, 'Metadata too large (16 KB max)')
-    const body = JSON.parse(raw)
+    let body: { content?: unknown }
+    try {
+      body = JSON.parse(await c.req.text())
+    } catch {
+      throw new HttpError(400, 'Body must be JSON')
+    }
     // Hash correctness is not enough: readers rely on the structure, so only known, valid kinds are stored.
     const invalid = metadataError(body?.content)
     if (invalid) throw new HttpError(400, invalid)

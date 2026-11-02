@@ -66,6 +66,8 @@ npm run server
 前面放一个负责 HTTPS 的反向代理（Caddy / Nginx / 平台自带）。注意：
 - 部署记录 `deployments/*.json` 在构建时打包进前端；**改了记录必须重新 `npm run build` 并重启服务**。
 - Web 端的 `VITE_*` 变量也是构建时生效（`VITE_DEFAULT_MODE=live`、`VITE_LIVE_NETWORK=arc-mainnet`）。
+- **必须通过 HTTPS（或 localhost）访问**：交易防重发依赖浏览器的 Web Locks API，它只在安全上下文可用；用 `http://` 加 IP 或域名打开时，前端会拒绝发送交易。
+- 只运行一个服务进程（一个索引器）；多个进程共享同一个 SQLite 没有做锁协议。
 - 已在本机验证：同一进程返回首页、SPA 路由回退、`/api/health`、静态资源，未知 `/api/*` 返回 JSON 404。**尚未在任何公网环境、HTTPS 反代或真实域名下验证。**
 
 ## 简介草稿（完成后据实修改）

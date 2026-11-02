@@ -3,13 +3,16 @@
 //
 //   npx tsx scripts/verify-deployment.ts arc-testnet [rpcUrl]
 //
-// Fails if the RPC is a different chain, a contract has no code, its runtime bytecode does not match
-// the local build (immutables masked), a contract points at a different token, the token is not
-// 6-decimal, a recorded deploy transaction did not create that contract, or deployBlock is wrong.
+// The expected network comes from the file name, not from the record being checked: arc-mainnet must be
+// chain 5042 with Arc's USDC, arc-testnet chain 5042002 with Arc's USDC, local chain 31337.
+// Fails if the record or RPC is a different chain, the token is not the expected one or not 6-decimal,
+// a contract has no code, its runtime bytecode does not match the local build (immutables masked;
+// `npm run deploy:verify` rebuilds first), a contract points at a different token, a deploy
+// transaction is missing or did not create that contract, or deployBlock is after a deployment.
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPublicClient, erc20Abi, http, type Address, type Hex } from 'viem'
-import { chainsById } from '../src/shared/chains'
+import { ARC_USDC_ERC20, arcMainnet, arcTestnet, chainsById, localAnvil } from '../src/shared/chains'
 import { isReady, type Deployment } from '../src/shared/deployments'
 
 const key = process.argv[2]
@@ -19,6 +22,14 @@ const file = resolve(root, `deployments/${key}.json`)
 if (!existsSync(file)) throw new Error(`${file} not found`)
 const dep = JSON.parse(readFileSync(file, 'utf8')) as Deployment
 if (!isReady(dep)) throw new Error(`${key}.json is not a complete "deployed" record (status: ${dep.status})`)
+
+const EXPECTED: Record<string, { chainId: number; usdc?: Address }> = {
+  'arc-mainnet': { chainId: arcMainnet.id, usdc: ARC_USDC_ERC20 },
+  'arc-testnet': { chainId: arcTestnet.id, usdc: ARC_USDC_ERC20 },
+  local: { chainId: localAnvil.id }, // MockUSDC, address varies
+}
+const expected = EXPECTED[key]
+if (!expected) throw new Error(`unknown deployment key ${key}`)
 
 const chain = chainsById[dep.chainId]
 const rpc = process.argv[3] ?? dep.rpcUrl ?? chain?.rpcUrls.default.http[0]
@@ -38,9 +49,15 @@ function maskImmutables(code: Hex, refs: Record<string, { start: number; length:
 }
 
 console.log(`Verifying deployments/${key}.json against ${rpc}`)
+if (dep.chainId === expected.chainId) ok(`record is for chain ${dep.chainId}`)
+else fail(`${key}.json says chain ${dep.chainId}; ${key} must be chain ${expected.chainId}`)
+if (expected.usdc) {
+  if (dep.usdc.toLowerCase() === expected.usdc.toLowerCase()) ok(`USDC is Arc's ${expected.usdc}`)
+  else fail(`USDC ${dep.usdc} is not Arc's USDC ${expected.usdc}`)
+}
 const rpcChain = await client.getChainId()
-if (rpcChain === dep.chainId) ok(`chain id ${rpcChain}`)
-else fail(`RPC is chain ${rpcChain}, record says ${dep.chainId}`)
+if (rpcChain === expected.chainId) ok(`RPC chain id ${rpcChain}`)
+else fail(`RPC is chain ${rpcChain}, ${key} must be chain ${expected.chainId}`)
 
 const head = await client.getBlockNumber()
 if (BigInt(dep.deployBlock) <= head) ok(`deployBlock ${dep.deployBlock} ≤ head ${head}`)
@@ -70,14 +87,18 @@ for (const [name, address] of Object.entries(dep.contracts) as [keyof typeof dep
   if (token?.toLowerCase() === dep.usdc.toLowerCase()) ok(`${name}.token() = USDC`)
   else fail(`${name}.token() = ${token ?? 'unreadable'}, record says ${dep.usdc}`)
 
+  // Without the creation transaction there is no proof that deployBlock is early enough to index
+  // every event, so it is required.
   const txHash: Hex | undefined = dep.deployTxs?.[name]
-  if (txHash) {
-    const r = await client.getTransactionReceipt({ hash: txHash }).catch(() => null)
-    if (r?.contractAddress?.toLowerCase() === address.toLowerCase()) {
-      ok(`${name} created by ${txHash.slice(0, 10)}… in block ${r.blockNumber}`)
-      if (r.blockNumber < BigInt(dep.deployBlock)) fail(`${name} was deployed in block ${r.blockNumber}, before deployBlock ${dep.deployBlock}: events would be missed`)
-    } else fail(`${name}: deploy tx ${txHash} did not create ${address}`)
+  if (!txHash) {
+    fail(`${name}: no deploy transaction recorded (deployTxs.${name}); cannot prove deployBlock covers its history`)
+    continue
   }
+  const r = await client.getTransactionReceipt({ hash: txHash }).catch(() => null)
+  if (r?.contractAddress?.toLowerCase() === address.toLowerCase()) {
+    ok(`${name} created by ${txHash.slice(0, 10)}… in block ${r.blockNumber}`)
+    if (r.blockNumber < BigInt(dep.deployBlock)) fail(`${name} was deployed in block ${r.blockNumber}, before deployBlock ${dep.deployBlock}: events would be missed`)
+  } else fail(`${name}: deploy tx ${txHash} did not create ${address}`)
 }
 
 if (failures.length) {

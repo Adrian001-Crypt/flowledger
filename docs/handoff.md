@@ -45,13 +45,26 @@
 | P2 ERC-1271 被前端挡住 | 改用链上 `publicClient.verifyTypedData` | 无（未在真实合约钱包上测） |
 | P2 blob 截断、索引器健康、部署配置、CI | 分批读取 + `truncated`；不健康时改用 RPC；`.env` 自动加载、可配置监听地址、受信代理、Secure Cookie、`deploy:verify`；CI 加集成任务 | 服务端用例、本机运行 |
 
-仍未做：合约层操作 ID 去重、跨设备交易恢复、全量读取的分页/增量缓存与负载测试、ERC-1271 自动化测试、真实钱包与 Arc 测试网验证、公网部署。
+## 第三轮评审（Astra，针对 42f07f5）的处理
+| 问题 | 处理 | 回归测试 |
+|---|---|---|
+| R1 P1 跨标签页检查不是互斥 | 整个流程持有钱包+链的 Web Locks 互斥锁，第二个流程直接拒绝；唤起钱包前先记录签名意图；每条记录独立存储键 | `tx.test.ts` 并发双标签、签名中意图可见 |
+| R2 P1 RPC 故障被当作交易不存在 | 只有明确"未找到"才算未找到；RPC 错误不给解除按钮；解除文案说明"不代表没发出、不会取消" | `pendingTx.test.ts`、`e2e/local.spec.ts` |
+| R3 P1 存储失败后保护丢失 | 开始前探测存储，不可用就拒绝；中途写入失败保留内存记录并提示勿刷新；损坏记录视为阻断 | `tx.test.ts` 3 项、`pendingTx.test.ts` |
+| R4 P1 再次查询会用新账户继续 | 流程绑定账户与链；查询只查原哈希、不发送，剩余步骤需点 Continue；每步签名前复核账户与链 | `tx.test.ts` 2 项 |
+| R5 P2 交付校验结果被缓存复用 | 缓存只按哈希存原始内容，每个里程碑渲染时按自己上下文校验 | `blobs.test.tsx`（真实 QueryClient） |
+| R6 P2 钱包替换/取消被当成功 | 只有 `repriced` 算成功并记录实际哈希；取消/替换视为未发生 | `tx.test.ts` 2 项 |
+| R7 P3 kind 白名单匹配到原型属性 | `Object.hasOwn` | `metadata-kinds.test.ts`、`app.test.ts` |
+| P2 部署校验范围窄 | 期望网络由文件名决定（mainnet 5042 / testnet 5042002 + Arc USDC 地址）；必须有部署交易；校验前自动重新编译 | 本机反例（错网络、缺部署交易均失败） |
+| P2 其他 | 请求体流式限制；blob 分批部分失败不丢其余；余额无数据时不接受金额；索引器缺口区块由 RPC 补齐、状态读取固定快照区块；发送的 gas 上限即核算值；CI 加 `deploy:verify` 与生产构建冒烟 | `chainData.test.ts`、`app.test.ts`、本机冒烟 |
+
+仍未做：合约层操作 ID 去重、跨设备交易恢复、两个真实浏览器标签页与真实钱包加速/取消的验证、多索引进程共享数据库、全量读取的分页/增量缓存与负载测试、ERC-1271 自动化测试、真实钱包与 Arc 测试网验证、公网部署。
 
 ## 下一步（按优先级）
 0. **你**：向主办方确认已有代码在 Studio 内继续开发是否合格（见 `submission-checklist.md` 合规风险）。
 1. **你**：推送公开 GitHub → 登录 Arc Studio → 按 `arc-studio-workflow.md` 在 Studio 中生成/测试合约、部署测试网、构建应用（保留截图与项目 URL）。
 2. **你**：用 Arc Foundry/Foundry 部署主网（`arc-integration.md §6`），填 `deployments/arc-mainnet.json`，运行 `npm run deploy:verify -- arc-mainnet`，再用小额 USDC 跑一笔真实流程，记录交易哈希。
-   注意：合约在 5f25153 之后改过（结算 nonce），之前任何地方部署的旧版本都没有这个修复。
+   注意：合约在 5f25153 之后改过（结算 nonce），之前任何地方部署的旧版本都没有这个修复。42f07f5 之后只改了前端/服务/脚本，合约未变。
 3. 部署公开链接：用一个 Node 进程同时提供前端和 /api（`submission-checklist.md` 公开部署一节）；纯静态前端无法提交交付。
 4. 录视频、填写 `submission-checklist.md` 中所有"待完成"，提交 DoraHacks。
 5. 之后：代码分割、结算 offer 收件箱、原生 USDC 索引、黑名单错误提示、第三方审计。

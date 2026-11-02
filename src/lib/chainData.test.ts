@@ -8,10 +8,11 @@ const malformed = { kind: 'flowledger.project/v1', name: 'Malformed public proje
 const badMemo = { kind: 'flowledger.memo/v1', title: 'x', projectId: 'not-a-number' }
 const blobs = Object.fromEntries([good, malformed, badMemo].map((b) => [hashJson(b).toLowerCase(), b]))
 
+const indexer = vi.hoisted(() => ({ status: { trackedAddresses: [], cursor: 10, lastError: null as string | null } }))
 vi.mock('./api', () => ({
   api: {
-    getBlobsAll: async () => blobs,
-    events: async () => ({ events: [], status: { trackedAddresses: [], cursor: 10 } }),
+    getBlobsAll: async () => ({ blobs, incomplete: false }),
+    events: async () => ({ events: [], status: indexer.status }),
   },
 }))
 const { loadChainDataset } = await import('./chainData')
@@ -22,8 +23,10 @@ const project = (metadataHash: string) => ({ payer: A, payee: B, status: 1, revi
 const milestone = { amount: 1n, dueDate: 2n, submittedAt: 0n, status: 0, everSubmitted: false, rejections: 0, deliveryHash: `0x${'0'.repeat(64)}` }
 const projects = [project(hashJson(malformed)), project(hashJson(good))]
 
+const getLogs = vi.fn(async (_: { fromBlock: bigint; toBlock: bigint }) => [])
 const client = {
   getBlock: async () => ({ number: 10n, timestamp: 100n }),
+  getLogs,
   readContract: async ({ functionName, args }: { functionName: string; args?: [bigint] }) => {
     if (functionName === 'projectCount') return 2n
     if (functionName === 'paymentCount') return 1n
@@ -43,5 +46,22 @@ describe('loadChainDataset with hostile metadata', () => {
     expect(dataset.projects[0].milestones[0].title).toBe('Milestone 1')
     expect(dataset.projects[1]).toMatchObject({ name: 'Good project', metadataVerified: true })
     expect(dataset.payments[0]).toMatchObject({ title: null, projectId: null })
+  })
+})
+
+describe('loadChainDataset history source', () => {
+  it('reads blocks the indexer has not reached yet from RPC, up to the snapshot head', async () => {
+    indexer.status = { trackedAddresses: [], cursor: 7, lastError: null }
+    getLogs.mockClear()
+    const r = await loadChainDataset(client, dep, { useIndexer: true, tracked: [] })
+    expect(r.historySource).toBe('indexer')
+    expect(new Set(getLogs.mock.calls.map((c) => `${c[0].fromBlock}-${c[0].toBlock}`))).toEqual(new Set(['8-10']))
+  })
+  it('ignores a failing indexer and reads the full history from RPC', async () => {
+    indexer.status = { trackedAddresses: [], cursor: 10, lastError: 'getLogs failed' }
+    getLogs.mockClear()
+    const r = await loadChainDataset(client, dep, { useIndexer: true, tracked: [] })
+    expect(r.historySource).toBe('direct-rpc')
+    expect(getLogs.mock.calls[0][0].fromBlock).toBe(1n)
   })
 })

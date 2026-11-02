@@ -1,17 +1,17 @@
 # 测试结果（实际执行）
 
-执行日期：2026-10-31 / 11-01（本地；最近一次全量运行在第二轮评审修复之后，11-01 下午，全新 anvil 链），macOS arm64。工具：Node 26.13.0、forge 1.8.7（solc 0.8.30）、Vitest 5.0.5、Playwright 1.64.1（使用本机 Google Chrome，headless）、anvil（标准 Foundry）。
+执行日期：2026-10-31 / 11-01（本地；最近一次全量运行在第三轮评审（Astra 针对 42f07f5）修复之后，11-01 晚，全新 anvil 链），macOS arm64。工具：Node 26.13.0、forge 1.8.7（solc 0.8.30）、Vitest 5.0.5、Playwright 1.64.1（使用本机 Google Chrome，headless）、anvil（标准 Foundry）。
 
 | 命令 | 结果 |
 |---|---|
 | `cd contracts && forge test` | ✅ 4 个套件，**54 passed / 0 failed**（含 fuzz 512 runs、invariant 128 runs × depth 64） |
 | `npx eslint .` | ✅ 0 问题 |
 | `npx tsc -b` | ✅ 通过（web + server + scripts） |
-| `npx vitest run` | ✅ 8 个文件，**55 passed** |
+| `npx vitest run` | ✅ 11 个文件，**78 passed** |
 | `npm run build` | ✅ 通过（主包约 1.3 MB / gzip 390 KB，未做代码分割） |
 | `REQUIRE_INDEXER=1 npm run local:flow` | ✅ 端到端资金流程通过，索引器校验通过（无重复事件） |
-| `npm run deploy:verify -- local` | ✅ chainId、字节码（屏蔽 immutable）、`token()`、USDC 精度、部署交易均一致 |
-| 同域托管冒烟（`FLOWLEDGER_STATIC_DIR=dist`） | ✅ 首页、SPA 回退、`/api/health`、静态资源 200；未知 `/api/*` 返回 JSON 404 |
+| `npm run deploy:verify -- local` | ✅ 预期网络、chainId、字节码（先重新编译，屏蔽 immutable）、`token()`、USDC 精度、部署交易均一致。反例：把本地记录当作 `arc-mainnet` 校验 → 链 ID 与 USDC 地址 3 项失败；删掉一个 `deployTxs` → 失败 |
+| 同域托管冒烟（`FLOWLEDGER_STATIC_DIR=dist`，CI 同款步骤） | ✅ `/api/health`、SPA 路由 `/projects/1` 返回应用；未知 `/api/*` 返回 JSON 404；30 KB 请求体返回 413 |
 | `npx playwright test` | ✅ **18 passed**（16 个 Demo 页面/交互/移动端/本地账户隔离 + 2 个 Local：多账户 UI 全流程、未确认交易阻断新交易） |
 
 ## 覆盖内容
@@ -36,9 +36,11 @@
 - 金额解析/格式化（整数、无浮点、往返一致、非法输入）、Arc 18→6 位截断、百分比→基点、分账预览与合约一致。
 - Demo 数据一致性（事件与状态吻合、无伪造交易哈希、时间有序）；指标口径（托管只计一次、内部转账与存入不算收付、客户视角、可领取）；任务/通知；里程碑派生状态；现金流净额。
 - 错误映射（钱包拒绝、合约自定义错误）；CSV 转义与公式注入防护。
-- 交易流程（`src/lib/tx.test.ts`，用模拟 React 驱动真实 hook）：超时 → 未确认并记录哈希；未确认时不再发送（含重新挂载）；再次查询使用原哈希并继续剩余步骤；再次超时仍为未确认；广播后 RPC 出错视为未知；回滚后允许有意重试。去掉阻断检查后对应用例失败。
-- 元数据：各 kind 的合法/非法样例（缺数组、null、错 kind、对象标题、多余字段、非数字 projectId、非 http(s) 链接、不属于该里程碑/payee 的交付）；`loadChainDataset` 遇到坏项目和坏备注时其余数据照常加载。
-- 服务端：畸形项目/未知 kind/危险链接写入被拒；超大请求体 413；超过 200 个哈希返回 `truncated`；自建工作空间的 owner 不能重置线上索引器，运维可以且有冷却；本地索引器任何登录用户可重置。
+- 交易流程（`src/lib/tx.test.ts`，用模拟 React 驱动真实 hook，可同时模拟多个标签页）：超时 → 未确认并记录哈希；未确认时不再发送（含重新挂载）；再次查询只查原哈希、剩余步骤等待 Continue；再次超时仍为未确认；广播后 RPC 出错视为未知；回滚后允许有意重试。第三轮新增：两个标签页并发只有一个到达钱包；签名中途另一标签页可见无哈希意图；换账户后"再次查询"不发送、Continue 被拒；流程中途换账户停止；连接断开未拿到哈希时保持阻断；钱包拒绝清除意图；存储不可用时拒绝发送；存储写入失败时内存记录仍阻断重新挂载后的发送；损坏记录阻断；钱包取消替换不算成功；加速替换记录实际哈希；Arc 上转出额 + gas 超过余额时不唤起钱包、发送的 gas 上限与核算一致。逐项去掉锁、替换判断、账户绑定、RPC 错误区分、内存后备、断线保留意图后，对应用例都会失败。
+- 待确认记录（`src/lib/pendingTx.test.ts`）：只有两次查询都明确"未找到"才算未找到，RPC 失败/429 视为未知；旧格式迁移；损坏记录阻断所有账户。
+- 交付缓存（`src/lib/blobs.test.tsx`，真实 QueryClient）：同一哈希在 M0 有效、在 M1 无效，两个消费者各自得到正确结果。
+- 元数据：`Object.prototype` 的所有属性名作为 kind 都被拒绝；各 kind 的合法/非法样例（缺数组、null、错 kind、对象标题、多余字段、非数字 projectId、非 http(s) 链接、不属于该里程碑/payee 的交付）；`loadChainDataset` 遇到坏项目和坏备注时其余数据照常加载；索引器落后时只从 RPC 补读缺口区块，索引器报错时从部署区块全量读取。
+- 服务端：畸形项目/未知 kind/原型属性名 kind/危险链接/非 JSON 写入被拒（400）；超大请求体 413；超过 200 个哈希返回 `truncated`；自建工作空间的 owner 不能重置线上索引器，运维可以且有冷却；本地索引器任何登录用户可重置。
 - 索引器（`server/indexer.test.ts`，真实 Indexer + SQLite + 编排的 RPC 时序）：同步等待 RPC 时发生重置，旧结果被丢弃、游标不前移、下一轮从部署区块开始。去掉修复后用例失败。
 - API：SIWE 登录、nonce 重放失败、错误域名/缺少过期时间/已过期/签名不匹配失败、未登录访问失败；角色（Viewer 不能改预算、最后一个 Owner 不能降级、非成员 403）；模板校验；blob 规范哈希；非 JSON 与畸形 JSON 返回 400（**测试发现畸形 JSON 原先返回 500，已修复**）。
 
@@ -58,7 +60,7 @@
 - 未用 Arc Foundry `arc-anvil` 测试（本机缺 libusb）；Arc 特有行为（20 gwei 下限、黑名单、系统发射器日志）只按文档实现，未实测。
 - 未用真实浏览器钱包扩展（MetaMask/Rabby）测试；钱包拒绝签名只做了单元测试（mock 连接器无法模拟拒绝）。
 - 协商结算的 UI 流程（签名 offer → 对方执行）未做浏览器自动化测试；合约层已覆盖。ERC-1271 合约钱包签名没有自动化测试。
-- 交易恢复只测了逻辑层（模拟 RPC）和注入的未确认记录；没有在真实拥堵、被加速/替换的交易上测试。
+- 交易恢复只测了逻辑层（模拟 RPC、模拟 Web Locks 与存储故障）和注入的未确认记录；没有在两个真实浏览器标签页、真实拥堵、真实钱包加速/取消上测试。
 - GitHub Actions CI 未在 GitHub 上实际运行过（仓库未推送）。
 - 无性能/负载测试；索引器长时间运行、RPC 限流未测试。
 - 无形式化验证、无第三方审计。

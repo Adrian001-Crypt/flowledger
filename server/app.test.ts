@@ -120,6 +120,11 @@ describe('blob structure validation', () => {
     expect(bad.status).toBe(400)
     const unknown = await call('/blobs', { method: 'POST', body: JSON.stringify({ content: { kind: 'something/v1' } }) })
     expect(unknown.status).toBe(400)
+    // Inherited Object.prototype names are not supported kinds either.
+    for (const kind of ['toString', '__proto__', 'constructor', 'hasOwnProperty']) {
+      expect((await call('/blobs', { method: 'POST', body: JSON.stringify({ content: { kind } }) })).status).toBe(400)
+    }
+    expect((await call('/blobs', { method: 'POST', body: '{not json' })).status).toBe(400)
     const badLink = await call('/blobs', {
       method: 'POST',
       body: JSON.stringify({ content: { kind: 'flowledger.delivery/v1', projectId: '1', milestoneIndex: 0, note: 'x', links: ['javascript:alert(1)'], submittedBy: privateKeyToAccount(generatePrivateKey()).address, nonce: 'n' } }),

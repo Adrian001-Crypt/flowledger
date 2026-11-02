@@ -56,7 +56,7 @@ Restart `npm run server` after re-deploying (it reads `deployments/*.json` at st
 
 ### Live Arc mode
 
-Live mode reads `deployments/arc-mainnet.json` (or `arc-testnet.json` with `VITE_LIVE_NETWORK=arc-testnet`). Both are **pending**: no deployment exists yet, so Live shows “not configured” and never falls back to Demo. Deployment steps: [`docs/arc-integration.md`](docs/arc-integration.md). Check a filled-in record against the chain with `npm run deploy:verify -- arc-mainnet`, then rebuild the web app (records are bundled at build time).
+Live mode reads `deployments/arc-mainnet.json` (or `arc-testnet.json` with `VITE_LIVE_NETWORK=arc-testnet`). Both are **pending**: no deployment exists yet, so Live shows “not configured” and never falls back to Demo. Deployment steps: [`docs/arc-integration.md`](docs/arc-integration.md). Check a filled-in record against the chain with `npm run deploy:verify -- arc-mainnet` (rebuilds the contracts, then checks network, Arc USDC address, bytecode and deploy transactions), then rebuild the web app (records are bundled at build time).
 
 For hosting, one Node process can serve both the built app and `/api` from the same origin (`FLOWLEDGER_STATIC_DIR=dist npm run server`, behind an HTTPS reverse proxy). A static-only deployment cannot submit deliveries; see [`docs/submission-checklist.md`](docs/submission-checklist.md).
 
@@ -72,7 +72,7 @@ For hosting, one Node process can serve both the built app and `/api` from the s
 
 ```bash
 npm run contracts:test               # Foundry: 54 tests incl. fuzz + invariants
-npm test                             # Vitest: amounts/gas, metadata schemas, tx recovery, metrics, API, indexer
+npm test                             # Vitest: amounts/gas, metadata schemas, tx recovery and cross-tab locking, metrics, API, indexer
 npm run local:flow                   # scripted E2E against the local chain (+ indexer check)
 npm run e2e                          # Playwright (installed Chrome locally, bundled Chromium in CI; Local tests need chain+service)
 npm run lint && npm run typecheck && npm run build

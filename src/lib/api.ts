@@ -51,12 +51,24 @@ export const api = {
   events: (chainId: number) => req<{ events: ChainEvent[]; status: IndexerStatus }>(`/events?chainId=${chainId}`),
   putBlob: (content: unknown) => req<{ hash: Hex }>('/blobs', { method: 'POST', body: JSON.stringify({ content }) }),
   getBlobs: (hashes: string[]) =>
-    hashes.length ? req<{ blobs: Record<string, unknown> }>(`/blobs?hashes=${hashes.join(',')}`) : Promise.resolve({ blobs: {} }),
-  /** Fetches any number of blobs in batches (the service answers at most BLOB_BATCH per request). */
+    hashes.length ? req<{ blobs: Record<string, unknown>; truncated?: boolean }>(`/blobs?hashes=${hashes.join(',')}`) : Promise.resolve({ blobs: {}, truncated: false }),
+  /**
+   * Fetches any number of blobs in batches (the service answers at most BLOB_BATCH per request).
+   * A failed or truncated batch does not discard the others; `incomplete` reports it.
+   */
   getBlobsAll: async (hashes: string[]) => {
-    const out: Record<string, unknown> = {}
-    for (let i = 0; i < hashes.length; i += BLOB_BATCH) Object.assign(out, (await api.getBlobs(hashes.slice(i, i + BLOB_BATCH))).blobs)
-    return out
+    const blobs: Record<string, unknown> = {}
+    let incomplete = false
+    for (let i = 0; i < hashes.length; i += BLOB_BATCH) {
+      try {
+        const r = await api.getBlobs(hashes.slice(i, i + BLOB_BATCH))
+        Object.assign(blobs, r.blobs)
+        if (r.truncated) incomplete = true
+      } catch {
+        incomplete = true
+      }
+    }
+    return { blobs, incomplete }
   },
   nonce: () => req<{ nonce: string }>('/auth/nonce'),
   verify: (message: string, signature: Hex) => req<{ address: Address; expiresAt: string }>('/auth/verify', { method: 'POST', body: JSON.stringify({ message, signature }) }),

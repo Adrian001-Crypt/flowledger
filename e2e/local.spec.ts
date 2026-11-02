@@ -66,7 +66,7 @@ test('an unconfirmed transaction blocks new sends until it is resolved', async (
   await connectAs(page, /Client \(Helio Labs\)/)
   // A hash this browser "sent" earlier that the chain has never seen (as after a dropped transaction).
   await page.evaluate(() =>
-    localStorage.setItem('flowledger.pendingTxs', JSON.stringify([{ hash: `0x${'ab'.repeat(32)}`, chainId: 31337, account: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', to: '0x0000000000000000000000000000000000000001', functionName: 'split', label: 'Split 50.00 USDC to 2 recipients', action: 'New split', createdAt: Date.now() }])),
+    localStorage.setItem('flowledger.pendingTx.e2e', JSON.stringify({ id: 'e2e', hash: `0x${'ab'.repeat(32)}`, chainId: 31337, account: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', to: '0x0000000000000000000000000000000000000001', functionName: 'split', label: 'Split 50.00 USDC to 2 recipients', action: 'New split', createdAt: Date.now() })),
   )
   await page.reload()
   await expect(page.getByText('A transaction has not confirmed yet').first()).toBeVisible()
@@ -79,6 +79,7 @@ test('an unconfirmed transaction blocks new sends until it is resolved', async (
   await expect(dialog.getByRole('button', { name: 'Create project' })).toBeDisabled()
 
   await dialog.getByRole('button', { name: 'Check status' }).click()
-  await dialog.getByRole('button', { name: 'Dismiss, it did not go through' }).click()
+  await expect(dialog.getByText('has no record of this hash')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Stop blocking: I checked, it was not sent' }).click()
   await expect(dialog.getByRole('button', { name: 'Create project' })).toBeEnabled()
 })

@@ -63,6 +63,7 @@ jobs:
           curl -sf -H 'content-type: application/json' -d "$rpc" http://127.0.0.1:8545
       - run: npm run local:up
       - run: test "$(node -p "require('./deployments/local.json').status")" = deployed
+      - run: npm run deploy:verify -- local
       - name: Start service
         run: |
           npx tsx server/index.ts > server.log 2>&1 &
@@ -70,5 +71,15 @@ jobs:
           curl -sf http://127.0.0.1:8787/api/health
       - run: REQUIRE_INDEXER=1 npm run local:flow
       - run: npx playwright test
+      # The production build served by the service itself (single origin): SPA routes get the app,
+      # /api stays JSON, unknown /api paths are a JSON 404 rather than the SPA page.
+      - name: Production build smoke test
+        run: |
+          npx vite build
+          FLOWLEDGER_STATIC_DIR=dist FLOWLEDGER_API_PORT=8790 FLOWLEDGER_INDEXERS=none FLOWLEDGER_DB=/tmp/prod-smoke.sqlite npx tsx server/index.ts > prod.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8790/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8790/api/health | grep -q '"ok":true'
+          curl -sf http://127.0.0.1:8790/projects/1 | grep -q '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/api/nope)" = 404
       - if: failure()
-        run: cat server.log
+        run: cat server.log prod.log || true

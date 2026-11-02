@@ -36,14 +36,15 @@ export function useBalances() {
 
 /**
  * Amount check against the spendable balance. Fails closed: while the balance is loading or could
- * not be read, the amount is not accepted. (When no wallet is connected the query is disabled and
- * the action gate blocks sending instead.)
+ * not be read (or is not being read at all, e.g. no wallet or offline), the amount is not accepted.
  */
 export function balanceError(balances: ReturnType<typeof useBalances>, amount: bigint, verb = 'sent'): string | null {
   if (balances.isError) return 'Could not read your USDC balance. Check the connection; the amount cannot be checked until it loads.'
   if (balances.isLoading) return 'Reading your USDC balance…'
   const b = balances.data
-  if (!b || amount <= b.spendable) return null
+  // No data without an error (query disabled or paused, e.g. offline): still unknown, so not accepted.
+  if (!b) return 'Your USDC balance is not available yet, so the amount cannot be checked.'
+  if (amount <= b.spendable) return null
   return `Insufficient balance: at most ${formatUsdc(b.spendable)} can be ${verb}${b.gasFromUsdc ? ` (${formatUsdc(b.usdc - b.spendable)} is kept back for gas at the current fee)` : ''}`
 }
 

@@ -82,7 +82,8 @@ export function metadataError(v: unknown): string | null {
     'flowledger.delivery/v1': parseDeliveryMetadata,
     'flowledger.rejection/v1': parseRejectionMetadata,
   }
-  const parse = typeof v.kind === 'string' ? parsers[v.kind] : undefined
+  // Own properties only: "toString" or "__proto__" must not resolve to something on Object.prototype.
+  const parse = typeof v.kind === 'string' && Object.hasOwn(parsers, v.kind) ? parsers[v.kind] : undefined
   if (!parse) return 'unsupported metadata kind'
   return parse(v) ? null : `invalid ${v.kind} metadata`
 }

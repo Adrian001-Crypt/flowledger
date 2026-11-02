@@ -380,6 +380,12 @@ export function TxProgress({ state, chainId }: { state: TxFlowState; chainId: nu
           {state.error.message}
         </Notice>
       )}
+      {state.phase === 'resumable' && (
+        <Notice tone="info" title="Earlier step confirmed">
+          Nothing more has been sent. Review the remaining steps, then continue with the same wallet and network.
+        </Notice>
+      )}
+      {state.notice && <Notice tone="warn">{state.notice}</Notice>}
       {state.phase === 'error' && state.error && (
         <Notice tone={state.error.kind === 'rejected' ? 'warn' : 'error'} title={state.error.kind === 'rejected' ? 'Request rejected' : 'Transaction failed'}>
           {state.error.message}

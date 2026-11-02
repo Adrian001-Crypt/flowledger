@@ -1,15 +1,21 @@
 import { useSyncExternalStore } from 'react'
-import type { Address, Hash } from 'viem'
+import { TransactionNotFoundError, TransactionReceiptNotFoundError, type Address, type Hash, type PublicClient } from 'viem'
 
 /**
- * Transactions this browser broadcast whose outcome is not known yet. They are kept in localStorage
- * (shared by every tab of this origin) from the moment the wallet returns a hash until a receipt is
- * seen or the user explicitly dismisses them. While one exists for an account and chain, new
- * FlowLedger transactions from that account are blocked, so a slow confirmation, a reload or a second
- * tab can never turn into a duplicate payment. Other devices are not covered.
+ * Transactions this browser may have sent whose outcome is not known yet. An entry is written just
+ * before the wallet is asked to sign (no hash yet: a broadcast may be in progress), gets its hash
+ * when the wallet returns one, and stays until a receipt is seen or the user explicitly dismisses it.
+ * While one exists for an account and chain, new FlowLedger transactions from that account are
+ * blocked, so a slow confirmation, a reload, a crash mid-signature or a second tab can never turn into
+ * a duplicate payment. Other devices and other browsers are not covered.
+ *
+ * Each entry is its own localStorage key (no read-modify-write races between tabs). If a write fails,
+ * the entry is kept in memory for this page and `storageFailed` is set, so the page still blocks.
  */
 export interface PendingTx {
-  hash: Hash
+  id: string
+  /** Missing while the wallet is being asked to sign, or when it failed without returning a hash. */
+  hash?: Hash
   chainId: number
   account: Address
   to: Address
@@ -18,12 +24,16 @@ export interface PendingTx {
   /** Title of the action it belongs to, e.g. "Fund escrow · Helio Brand System". */
   action: string
   createdAt: number
+  /** The stored record could not be read; it blocks every account until dismissed. */
+  unreadable?: true
 }
 
-const KEY = 'flowledger.pendingTxs'
+const PREFIX = 'flowledger.pendingTx.'
+const LEGACY_KEY = 'flowledger.pendingTxs'
+const PROBE_KEY = 'flowledger.storageProbe'
 const EVENT = 'flowledger:pending-txs'
 
-type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>
+type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 
 function storage(): Storage | null {
   try {
@@ -33,53 +43,165 @@ function storage(): Storage | null {
   }
 }
 
-function isPendingTx(v: unknown): v is PendingTx {
-  const o = v as Record<string, unknown>
-  return !!o && typeof o.hash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(o.hash) && typeof o.chainId === 'number' && typeof o.account === 'string' && typeof o.label === 'string'
-}
+/** Entries whose localStorage write failed: kept for the life of this page. */
+const unsaved = new Map<string, PendingTx>()
+let storageFailed = false
 
-export function readPending(s: Storage | null = storage()): PendingTx[] {
-  if (!s) return []
-  try {
-    const v = JSON.parse(s.getItem(KEY) ?? '[]')
-    return Array.isArray(v) ? v.filter(isPendingTx) : []
-  } catch {
-    return []
-  }
-}
-
-function write(list: PendingTx[], s: Storage | null = storage()) {
-  if (!s) return
-  try {
-    s.setItem(KEY, JSON.stringify(list))
-  } catch {
-    /* storage full or blocked: the in-memory flow still refuses to resend */
-  }
+function notify() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENT))
 }
 
-export function addPending(tx: PendingTx, s: Storage | null = storage()) {
-  write([...readPending(s).filter((t) => t.hash.toLowerCase() !== tx.hash.toLowerCase()), tx], s)
+/** True when this browser lets FlowLedger save and read back pending transactions. */
+export function storageWorks(s: Storage | null = storage()): boolean {
+  if (!s) return false
+  try {
+    s.setItem(PROBE_KEY, '1')
+    const ok = s.getItem(PROBE_KEY) === '1'
+    s.removeItem(PROBE_KEY)
+    return ok
+  } catch {
+    return false
+  }
 }
 
-export function removePending(hash: Hash, s: Storage | null = storage()) {
-  write(readPending(s).filter((t) => t.hash.toLowerCase() !== hash.toLowerCase()), s)
+export function pendingStorageFailed() {
+  return storageFailed
+}
+
+function isPendingTx(v: unknown): v is PendingTx {
+  const o = v as Record<string, unknown>
+  return (
+    !!o &&
+    typeof o.id === 'string' &&
+    (o.hash === undefined || (typeof o.hash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(o.hash))) &&
+    typeof o.chainId === 'number' &&
+    typeof o.account === 'string' &&
+    typeof o.label === 'string' &&
+    typeof o.createdAt === 'number'
+  )
+}
+
+function unreadableEntry(id: string): PendingTx {
+  return { id, chainId: 0, account: '0x0000000000000000000000000000000000000000', to: '0x0000000000000000000000000000000000000000', functionName: '', label: 'Unreadable pending-transaction record', action: 'Check your wallet activity before dismissing', createdAt: 0, unreadable: true }
+}
+
+/** Earlier versions kept one array under a single key; split it into per-entry keys once. */
+function migrateLegacy(s: Storage) {
+  const raw = s.getItem(LEGACY_KEY)
+  if (raw === null) return
+  try {
+    const list = JSON.parse(raw)
+    for (const t of Array.isArray(list) ? list : []) {
+      if (t && typeof t.hash === 'string') s.setItem(PREFIX + t.hash.toLowerCase(), JSON.stringify({ ...t, id: t.hash.toLowerCase() }))
+    }
+  } catch {
+    s.setItem(PREFIX + 'legacy', '{')
+  }
+  s.removeItem(LEGACY_KEY)
+}
+
+export function readPending(s: Storage | null = storage()): PendingTx[] {
+  const out = new Map<string, PendingTx>(unsaved)
+  if (s) {
+    try {
+      migrateLegacy(s)
+      for (let i = 0; i < s.length; i++) {
+        const k = s.key(i)
+        if (!k?.startsWith(PREFIX)) continue
+        const id = k.slice(PREFIX.length)
+        let v: unknown
+        try {
+          v = JSON.parse(s.getItem(k) ?? '')
+        } catch {
+          v = null
+        }
+        out.set(id, isPendingTx(v) && v.id === id ? v : unreadableEntry(id))
+      }
+    } catch {
+      storageFailed = true
+    }
+  }
+  return [...out.values()].sort((a, b) => a.createdAt - b.createdAt)
+}
+
+/** Insert or replace an entry. Returns false when it could only be kept in memory. */
+export function savePending(tx: PendingTx, s: Storage | null = storage()): boolean {
+  let saved = false
+  try {
+    if (s) {
+      s.setItem(PREFIX + tx.id, JSON.stringify(tx))
+      saved = true
+    }
+  } catch {
+    /* quota exceeded or storage blocked */
+  }
+  if (saved) unsaved.delete(tx.id)
+  else {
+    unsaved.set(tx.id, tx)
+    storageFailed = true
+  }
+  notify()
+  return saved
+}
+
+export function removePending(id: string, s: Storage | null = storage()) {
+  unsaved.delete(id)
+  try {
+    s?.removeItem(PREFIX + id)
+  } catch {
+    storageFailed = true
+  }
+  notify()
+}
+
+/** Remove the entry for a hash (it may have been recorded under a signing-intent id). */
+export function removePendingHash(hash: Hash, s: Storage | null = storage()) {
+  for (const t of readPending(s)) if (t.hash?.toLowerCase() === hash.toLowerCase()) removePending(t.id, s)
 }
 
 export function pendingFor(list: PendingTx[], chainId: number | undefined, account: Address | undefined): PendingTx[] {
   if (!chainId || !account) return []
-  return list.filter((t) => t.chainId === chainId && t.account.toLowerCase() === account.toLowerCase())
+  return list.filter((t) => t.unreadable || (t.chainId === chainId && t.account.toLowerCase() === account.toLowerCase()))
 }
 
-let cache: { raw: string | null; list: PendingTx[] } = { raw: null, list: [] }
-function snapshot(): PendingTx[] {
-  let raw: string | null
-  try {
-    raw = storage()?.getItem(KEY) ?? null
-  } catch {
-    raw = null
+export function newPendingId() {
+  const b = new Uint8Array(8)
+  crypto.getRandomValues(b)
+  return `${Date.now().toString(36)}-${[...b].map((x) => x.toString(16).padStart(2, '0')).join('')}`
+}
+
+// ---- cross-tab mutual exclusion
+
+const lockName = (chainId: number, account: Address) => `flowledger.send.${chainId}.${account.toLowerCase()}`
+
+export class SendBusyError extends Error {
+  constructor(message = 'Another FlowLedger window is already sending a transaction from this wallet. Finish or close it first.') {
+    super(message)
   }
-  if (raw !== cache.raw) cache = { raw, list: readPending() }
+}
+
+/**
+ * Runs `fn` while holding an exclusive, cross-tab lock for this wallet on this chain (Web Locks API).
+ * A second flow, in this tab or any other, is refused instead of queued, so two wallet prompts for
+ * the same account can never be open at once. Browsers without Web Locks (or pages not served over
+ * HTTPS / localhost) cannot coordinate tabs, so sending is refused there.
+ */
+export async function withSendLock<T>(chainId: number, account: Address, fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  if (!locks) throw new SendBusyError('This browser cannot coordinate transactions between tabs (it needs a recent browser and an HTTPS or localhost address), so FlowLedger will not send from here.')
+  return locks.request(lockName(chainId, account), { ifAvailable: true }, async (lock) => {
+    if (!lock) throw new SendBusyError()
+    return fn()
+  }) as Promise<T>
+}
+
+// ---- React binding
+
+let cache: { sig: string; list: PendingTx[] } = { sig: '', list: [] }
+function snapshot(): PendingTx[] {
+  const list = readPending()
+  const sig = JSON.stringify(list)
+  if (sig !== cache.sig) cache = { sig, list }
   return cache.list
 }
 
@@ -96,4 +218,42 @@ function subscribe(cb: () => void) {
 export function usePendingTxs(chainId: number | undefined, account: Address | undefined): PendingTx[] {
   const all = useSyncExternalStore(subscribe, snapshot, () => [])
   return pendingFor(all, chainId, account)
+}
+
+/** Whether some FlowLedger window currently holds the send lock for this wallet (i.e. is mid-flow). */
+export async function sendLockHeld(chainId: number, account: Address): Promise<boolean> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  if (!locks) return false
+  const { held = [] } = await locks.query()
+  return held.some((l) => l.name === lockName(chainId, account))
+}
+
+// ---- status look-up
+
+export type Check =
+  | { state: 'checking' }
+  | { state: 'confirmed' }
+  | { state: 'pending' }
+  /** Both look-ups answered "not found" (not an error). Still not proof it was never sent. */
+  | { state: 'not-found' }
+  /** The RPC failed: nothing is known, so nothing may be dismissed on the strength of it. */
+  | { state: 'error'; message: string }
+
+const notFound = (e: unknown) => e instanceof TransactionReceiptNotFoundError || e instanceof TransactionNotFoundError
+
+/** Looks a hash up. Only explicit "not found" answers count as not found; any other failure is an error. */
+export async function checkPendingTx(client: PublicClient, tx: PendingTx): Promise<Check> {
+  if (!tx.hash) return { state: 'not-found' }
+  try {
+    await client.getTransactionReceipt({ hash: tx.hash })
+    return { state: 'confirmed' }
+  } catch (e) {
+    if (!notFound(e)) return { state: 'error', message: (e as Error).message.split('\n')[0] }
+  }
+  try {
+    await client.getTransaction({ hash: tx.hash })
+    return { state: 'pending' }
+  } catch (e) {
+    return notFound(e) ? { state: 'not-found' } : { state: 'error', message: (e as Error).message.split('\n')[0] }
+  }
 }

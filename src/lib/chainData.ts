@@ -19,23 +19,20 @@ import { api, type IndexerStatus } from './api'
 const ZERO32 = `0x${'0'.repeat(64)}`
 
 /** Fetch content-addressed metadata and keep only entries whose hash verifies. */
-async function loadBlobs(hashes: string[]): Promise<Map<string, unknown>> {
+async function loadBlobs(hashes: string[]): Promise<{ blobs: Map<string, unknown>; incomplete: boolean }> {
   const unique = [...new Set(hashes.map((h) => h.toLowerCase()).filter((h) => h !== ZERO32))]
   const out = new Map<string, unknown>()
-  if (!unique.length) return out
-  try {
-    const blobs = await api.getBlobsAll(unique)
-    for (const [h, content] of Object.entries(blobs)) {
-      if (hashJson(content).toLowerCase() === h.toLowerCase()) out.set(h.toLowerCase(), content)
-    }
-  } catch {
-    // Metadata service offline: on-chain state is still shown, names fall back to ids.
+  if (!unique.length) return { blobs: out, incomplete: false }
+  // A failed batch only loses its own entries: on-chain state is still shown, names fall back to ids.
+  const { blobs, incomplete } = await api.getBlobsAll(unique)
+  for (const [h, content] of Object.entries(blobs)) {
+    if (hashJson(content).toLowerCase() === h.toLowerCase()) out.set(h.toLowerCase(), content)
   }
-  return out
+  return { blobs: out, incomplete }
 }
 
-/** Read logs directly from RPC when no indexer is available. Chunked; JSON-safe output. */
-async function readEventsDirect(client: PublicClient, dep: ReadyDeployment, tracked: Address[], toBlock: bigint): Promise<ChainEvent[]> {
+/** Read logs directly from RPC (no indexer, or the blocks it has not indexed yet). Chunked; JSON-safe output. */
+async function readEventsDirect(client: PublicClient, dep: ReadyDeployment, tracked: Address[], toBlock: bigint, fromBlock = BigInt(dep.deployBlock)): Promise<ChainEvent[]> {
   const chunk = 5_000n
   const sources: [ChainEvent['contract'], Address][] = [
     ['escrow', dep.contracts.FlowEscrow],
@@ -43,7 +40,7 @@ async function readEventsDirect(client: PublicClient, dep: ReadyDeployment, trac
     ['schedule', dep.contracts.FlowSchedule],
   ]
   const raw: { contract: ChainEvent['contract']; log: Awaited<ReturnType<PublicClient['getLogs']>>[number] }[] = []
-  for (let from = BigInt(dep.deployBlock); from <= toBlock; from += chunk) {
+  for (let from = fromBlock; from <= toBlock; from += chunk) {
     const to = from + chunk - 1n > toBlock ? toBlock : from + chunk - 1n
     for (const [contract, address] of sources) {
       const logs = await client.getLogs({ address, fromBlock: from, toBlock: to })
@@ -88,49 +85,55 @@ export async function loadChainDataset(
   dep: ReadyDeployment,
   opts: { useIndexer: boolean; tracked: Address[] },
 ): Promise<ChainLoadResult> {
+  // Every state read below is pinned to this block, so the snapshot is internally consistent.
   const head = await client.getBlock()
+  const at = { blockNumber: head.number }
   const now = Number(head.timestamp)
 
   const [projectCount, paymentCount] = await Promise.all([
-    client.readContract({ address: dep.contracts.FlowEscrow, abi: flowEscrowAbi, functionName: 'projectCount' }),
-    client.readContract({ address: dep.contracts.FlowSchedule, abi: flowScheduleAbi, functionName: 'paymentCount' }),
+    client.readContract({ address: dep.contracts.FlowEscrow, abi: flowEscrowAbi, functionName: 'projectCount', ...at }),
+    client.readContract({ address: dep.contracts.FlowSchedule, abi: flowScheduleAbi, functionName: 'paymentCount', ...at }),
   ])
 
   const pids = Array.from({ length: Number(projectCount) }, (_, i) => BigInt(i + 1))
   const rawProjects = await Promise.all(
     pids.map(async (id) => {
       const [p, ms] = await Promise.all([
-        client.readContract({ address: dep.contracts.FlowEscrow, abi: flowEscrowAbi, functionName: 'getProject', args: [id] }),
-        client.readContract({ address: dep.contracts.FlowEscrow, abi: flowEscrowAbi, functionName: 'getMilestones', args: [id] }),
+        client.readContract({ address: dep.contracts.FlowEscrow, abi: flowEscrowAbi, functionName: 'getProject', args: [id], ...at }),
+        client.readContract({ address: dep.contracts.FlowEscrow, abi: flowEscrowAbi, functionName: 'getMilestones', args: [id], ...at }),
       ])
       return { id, p, ms }
     }),
   )
   const sids = Array.from({ length: Number(paymentCount) }, (_, i) => BigInt(i + 1))
   const rawPayments = await Promise.all(
-    sids.map(async (id) => ({ id, p: await client.readContract({ address: dep.contracts.FlowSchedule, abi: flowScheduleAbi, functionName: 'getPayment', args: [id] }) })),
+    sids.map(async (id) => ({ id, p: await client.readContract({ address: dep.contracts.FlowSchedule, abi: flowScheduleAbi, functionName: 'getPayment', args: [id], ...at }) })),
   )
 
   let events: ChainEvent[]
   let indexer: IndexerStatus | null = null
   let historySource: ChainLoadResult['historySource'] = 'direct-rpc'
   const r = opts.useIndexer ? await api.events(dep.chainId).catch(() => null) : null
-  if (r) {
-    events = r.events
+  if (r && !r.status.lastError) {
+    // The indexer covers deployBlock..cursor (same response, so consistent). Blocks it has not reached
+    // yet are read from RPC up to the head the contract state was read at, so history and state agree.
+    const cursor = BigInt(r.status.cursor)
+    const gap = cursor < head.number ? await readEventsDirect(client, dep, opts.tracked, head.number, cursor + 1n) : []
+    events = sortEvents([...r.events.filter((e) => BigInt(e.blockNumber) <= head.number), ...gap])
     indexer = r.status
     historySource = 'indexer'
   } else {
-    // No indexer, or it failed just now: read the full history from RPC instead.
+    // No indexer, or it is failing right now: read the full history from RPC instead.
     events = await readEventsDirect(client, dep, opts.tracked, head.number)
   }
 
   const splitRefs = events.filter((e) => e.name === 'SplitExecuted').map((e) => String(e.args.refHash))
-  const blobs = await loadBlobs([
+  const { blobs, incomplete: metadataIncomplete } = await loadBlobs([
     ...rawProjects.map((r) => r.p.metadataHash),
     ...rawPayments.map((r) => r.p.memoHash),
     ...splitRefs,
   ])
-  const metadataOnline = blobs.size > 0 || (rawProjects.length === 0 && rawPayments.length === 0)
+  const metadataOnline = !metadataIncomplete && (blobs.size > 0 || (rawProjects.length === 0 && rawPayments.length === 0))
 
   const projects: Project[] = rawProjects.map(({ id, p, ms }) => {
     // Structure is validated per item: one malformed blob degrades to on-chain data for that project only.
